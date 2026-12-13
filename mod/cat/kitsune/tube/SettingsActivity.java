@@ -31,7 +31,7 @@ public final class SettingsActivity extends Activity {
             DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13,
             AMBIENT = 14;
     private static final int PICK_BACKUP = 1;
-    private static final String VERSION = "0.6.0";
+    private static final String VERSION = "0.7.0";
 
     private int where = HOME;
     private LinearLayout column;

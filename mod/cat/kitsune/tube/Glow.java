@@ -6,11 +6,11 @@ package cat.kitsune.tube;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.BlendMode;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ComposeShader;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -23,22 +23,25 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
+import android.util.TypedValue;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 
+import java.util.Arrays;
 import java.util.WeakHashMap;
 
 final class Glow extends View implements Runnable {
 
     static final String[] MODES = {"Выключен", "Свечение", "Видео продолжается"};
     static final String[] MODE_NOTES = {"Только то, что рисует сам YouTube",
-            "Мягкий свет цветов кадра вокруг видео", "Кадр отражается от краёв и уходит дальше"};
+            "Мягкий свет цветов кадра вокруг видео", "Без шва: кадр уходит за края плеера и растворяется"};
     static final String[] POWERS = {"Слабая", "Средняя", "Сильная"};
     static final String[] SIZES = {"Узкая", "Средняя", "Широкая"};
     static final String[] SOFTNESS = {"Чёткая", "Мягкая", "Очень мягкая"};
 
-    private static final int WIDE = 160, HIGH = 90;
+    // the soft copy the light is made of, and the sharp one that carries the picture over the edge
+    private static final int WIDE = 160, HIGH = 90, FINE_WIDE = 640, FINE_HIGH = 360;
     private static final WeakHashMap<View, Glow> glows = new WeakHashMap<>();
 
     static int mode(Context c) { return pick(c, "ambient", MODES, 2); }
@@ -81,6 +84,15 @@ final class Glow extends View implements Runnable {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Bitmap grabbed = Bitmap.createBitmap(WIDE, HIGH, Bitmap.Config.ARGB_8888);
+    // two, so the one on screen is never the one being written into
+    private final Bitmap[] fine = {Bitmap.createBitmap(FINE_WIDE, FINE_HIGH, Bitmap.Config.ARGB_8888),
+            Bitmap.createBitmap(FINE_WIDE, FINE_HIGH, Bitmap.Config.ARGB_8888)};
+    private final Canvas shrink = new Canvas(grabbed);
+    private final Rect whole = new Rect(0, 0, WIDE, HIGH);
+    private final Paint layer = new Paint();
+    private final int[] sample = new int[WIDE * HIGH];
+    private int back, last, still, tick;
+    private BitmapShader sharp;
     private final Bitmap kept = Bitmap.createBitmap(WIDE, HIGH, Bitmap.Config.ARGB_8888);
     private final Bitmap shown = Bitmap.createBitmap(WIDE, HIGH, Bitmap.Config.ARGB_8888);
     private final Canvas keep = new Canvas(kept);
@@ -93,18 +105,36 @@ final class Glow extends View implements Runnable {
     private BitmapShader frame;
     private boolean running, waiting, fresh = true;
     private int mode, power, size, softness;
+    private boolean dark;
 
     private Glow(Context context) {
         super(context);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
+    /**
+     * Whether the page under the light is a dark one, read off the colour YouTube's
+     * theme gives it: the phone's night setting does not always say the same.
+     */
+    private static boolean darkPage(Context c) {
+        int attr = c.getResources().getIdentifier("ytBaseBackground", "attr", c.getPackageName());
+        if (attr == 0) attr = c.getResources().getIdentifier("ytBaseBackground", "attr", "com.google.android.youtube");
+        TypedValue value = new TypedValue();
+        if (attr != 0 && c.getTheme().resolveAttribute(attr, value, true)
+                && value.type >= TypedValue.TYPE_FIRST_COLOR_INT && value.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+            return Color.luminance(value.data) < 0.4f;
+        }
+        return Style.night(c);
+    }
+
     private void configure(Context c) {
+        dark = darkPage(c);
         mode = mode(c);
         power = power(c);
         size = size(c);
         softness = softness(c);
         frame = null;
+        sharp = null;
         fresh = true;
     }
 
@@ -127,6 +157,7 @@ final class Glow extends View implements Runnable {
         if (picture == null) {
             if (frame != null) {
                 frame = null;
+                sharp = null;
                 fresh = true;
                 invalidate();
             }
@@ -138,34 +169,54 @@ final class Glow extends View implements Runnable {
         video.set(at[0] - own[0], at[1] - own[1],
                 at[0] - own[0] + picture.getWidth(), at[1] - own[1] + picture.getHeight());
         if (!waiting) grab();
-        handler.postDelayed(this, 80);
+        // the continuation has to move with the video, a glow need not
+        handler.postDelayed(this, mode == 2 ? 33 : 80);
     }
 
     private void grab() {
+        // the continuation is taken finely; a glow only ever needs the small copy
+        Bitmap into = mode == 2 ? fine[back] : grabbed;
         if (picture instanceof TextureView) {
-            if (((TextureView) picture).getBitmap(grabbed) != null) take();
+            if (((TextureView) picture).getBitmap(into) != null) take(into);
             return;
         }
         SurfaceView surface = (SurfaceView) picture;
         if (!surface.getHolder().getSurface().isValid()) return;
         waiting = true;
         try {
-            PixelCopy.request(surface, grabbed, result -> {
+            PixelCopy.request(surface, into, result -> {
                 waiting = false;
-                if (result == PixelCopy.SUCCESS && running) take();
+                if (result == PixelCopy.SUCCESS && running) take(into);
             }, handler);
         } catch (IllegalArgumentException gone) {
             waiting = false;
         }
     }
 
-    private void take() {
+    private void take(Bitmap got) {
+        if (got != grabbed) {
+            shrink.drawBitmap(got, null, whole, paint(null));
+            grabbed.getPixels(sample, 0, WIDE, 0, 0, WIDE, HIGH);
+            int now = Arrays.hashCode(sample);
+            still = now == last && !fresh ? still + 1 : 0;
+            last = now;
+            // paused: nothing to draw again once the light has settled
+            if (still > 12) return;
+            sharp = new BitmapShader(got, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR);
+            smooth(sharp);
+            back ^= 1;
+            // the soft copy is slow to change and costly to blur: every third frame is plenty
+            if (++tick % 3 != 0 && frame != null) {
+                invalidate();
+                return;
+            }
+        }
         // part of the new frame over what was there, so the light moves instead of flickering
-        blend.setAlpha(fresh ? 255 : 90);
+        blend.setAlpha(fresh ? 255 : mode == 2 ? 200 : 90);
         keep.drawBitmap(grabbed, 0, 0, blend);
         fresh = false;
         kept.getPixels(pixels, 0, WIDE, 0, 0, WIDE, HIGH);
-        int radius = (mode == 1 ? new int[] {8, 15, 24} : new int[] {1, 4, 11})[softness];
+        int radius = (mode == 1 ? new int[] {8, 15, 24} : new int[] {2, 4, 9})[softness];
         for (int pass = 0; pass < 2; pass++) {
             smear(pixels, spare, WIDE, HIGH, 1, WIDE, radius);
             smear(spare, pixels, HIGH, WIDE, WIDE, 1, radius);
@@ -173,9 +224,20 @@ final class Glow extends View implements Runnable {
         shown.setPixels(pixels, 0, WIDE, 0, 0, WIDE, HIGH);
         // a new shader each time: an old one keeps the picture it was made with
         frame = new BitmapShader(shown, edge(), edge());
-        // inside a composed shader the paint's own smoothing is not applied
-        if (Build.VERSION.SDK_INT >= 33) frame.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+        smooth(frame);
         invalidate();
+    }
+
+    /** The one paint, reset to draw with this shader. */
+    private Paint paint(Shader shader) {
+        paint.setShader(shader);
+        paint.setBlendMode(null);
+        return paint;
+    }
+
+    /** Inside a composed shader the paint's own smoothing is not applied. */
+    private static void smooth(BitmapShader shader) {
+        if (Build.VERSION.SDK_INT >= 33) shader.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
     }
 
     private Shader.TileMode edge() {
@@ -236,12 +298,9 @@ final class Glow extends View implements Runnable {
     @Override
     protected void onDraw(Canvas canvas) {
         if (frame == null || picture == null || video.isEmpty()) return;
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        float strength = (dark ? new float[] {0.30f, 0.50f, 0.75f} : new float[] {0.18f, 0.30f, 0.48f})[power];
+        boolean across = getWidth() > getHeight();
+        boolean seam = mode == 2 && sharp != null;
         float reach = new float[] {0.35f, 0.70f, 1.15f}[size];
-        // beside a full-screen video there is only black, with no text to keep readable
-        if (getWidth() > getHeight()) strength = Math.min(1f, strength * 1.7f);
 
         Matrix place = new Matrix();
         place.setScale((float) video.width() / WIDE, (float) video.height() / HIGH);
@@ -249,30 +308,73 @@ final class Glow extends View implements Runnable {
         // glow is the frame grown about its middle; continuation keeps its scale and folds at the edges
         if (mode == 1) place.postScale(1.25f, 1.25f, video.exactCenterX(), video.exactCenterY());
         frame.setLocalMatrix(place);
+        if (seam) {
+            Matrix exact = new Matrix();
+            exact.setScale((float) video.width() / FINE_WIDE, (float) video.height() / FINE_HIGH);
+            exact.postTranslate(video.left, video.top);
+            sharp.setLocalMatrix(exact);
+        }
 
-        // screen lights up a dark page and leaves white text white; multiply tints a light one
-        paint.setBlendMode(dark ? BlendMode.SCREEN : BlendMode.MULTIPLY);
-        float gap = getResources().getDisplayMetrics().density * 5;
+        // lighten and multiply leave the picture's colours exactly as they are over black and over
+        // white, which is what hides the edge; text keeps its own colour either way
+        BlendMode onto = !dark ? BlendMode.MULTIPLY : seam ? BlendMode.LIGHTEN : BlendMode.SCREEN;
+        layer.setBlendMode(onto);
+
+        // how solid it is at the edge, part of the way out, and at the far end
+        float near, mid, far = 0f;
+        if (seam) {
+            near = new float[] {0.65f, 1f, 1f}[power];
+            mid = new float[] {0.30f, 0.60f, 0.85f}[power];
+        } else {
+            near = (dark ? new float[] {0.30f, 0.50f, 0.75f} : new float[] {0.18f, 0.30f, 0.48f})[power];
+            mid = near * 0.4f;
+        }
         float tall = video.height() * reach, wide = video.width() * reach * 0.3f;
-        side(canvas, strength, video.left, video.bottom + gap, video.right, video.bottom + gap + tall,
+        if (across) {
+            // beside a full-screen video there is only black and no text: fill it to the edge
+            near = seam ? 1f : Math.min(1f, near * 1.7f);
+            if (seam) {
+                mid = 0.92f;
+                far = new float[] {0.45f, 0.70f, 0.90f}[power];
+                wide = Math.max(1, Math.max(video.left, getWidth() - video.right));
+            }
+        }
+        // the seek bar lies on the video's own bottom edge, so the picture starts right there
+        float gap = seam ? 0 : getResources().getDisplayMetrics().density * 5;
+        side(canvas, near, mid, far, video.left, video.bottom + gap, video.right, video.bottom + gap + tall,
                 0, video.bottom + gap, 0, video.bottom + gap + tall);
-        side(canvas, strength, video.left, video.top - tall, video.right, video.top,
+        side(canvas, near, mid, far, video.left, video.top - tall, video.right, video.top,
                 0, video.top, 0, video.top - tall);
-        side(canvas, strength, video.left - wide, video.top, video.left, video.bottom,
+        side(canvas, near, mid, far, video.left - wide, video.top, video.left, video.bottom,
                 video.left, 0, video.left - wide, 0);
-        side(canvas, strength, video.right, video.top, video.right + wide, video.bottom,
+        side(canvas, near, mid, far, video.right, video.top, video.right + wide, video.bottom,
                 video.right, 0, video.right + wide, 0);
     }
 
-    /** One side of the video, fading away from the edge at (x0,y0) to nothing at (x1,y1). */
-    private void side(Canvas canvas, float strength, float left, float top, float right, float bottom,
-                      float x0, float y0, float x1, float y1) {
+    /** One side of the video, running from the edge at (x0,y0) out to (x1,y1). */
+    private void side(Canvas canvas, float near, float mid, float far, float left, float top, float right,
+                      float bottom, float x0, float y0, float x1, float y1) {
         if (right <= 0 || left >= getWidth() || bottom <= 0 || top >= getHeight()) return;
-        int near = Math.round(strength * 255) << 24;
-        LinearGradient fade = new LinearGradient(x0, y0, x1, y1,
-                new int[] {near, (int) (strength * 100) << 24, 0}, new float[] {0f, 0.55f, 1f},
-                Shader.TileMode.CLAMP);
-        paint.setShader(new ComposeShader(frame, fade, PorterDuff.Mode.DST_IN));
-        canvas.drawRect(left, top, right, bottom, paint);
+        // drawn apart and then put on the page in one go, or the two copies would be blended twice
+        int saved = canvas.saveLayer(left, top, right, bottom, layer);
+        fill(canvas, frame, left, top, right, bottom, x0, y0, x1, y1,
+                new int[] {alpha(near), alpha(mid), alpha(far)}, new float[] {0f, 0.55f, 1f});
+        // the sharp copy over the soft one, giving way to it further out: blur that grows with distance
+        float clear = new float[] {0.75f, 0.40f, 0.12f}[softness];
+        if (mode == 2 && sharp != null) {
+            fill(canvas, sharp, left, top, right, bottom, x0, y0, x1, y1,
+                    new int[] {alpha(near), alpha(near * 0.7f), 0}, new float[] {0f, clear * 0.45f, clear});
+        }
+        canvas.restoreToCount(saved);
+    }
+
+    private static int alpha(float amount) {
+        return Math.round(Math.min(1f, amount) * 255) << 24;
+    }
+
+    private void fill(Canvas canvas, BitmapShader picture, float left, float top, float right, float bottom,
+                      float x0, float y0, float x1, float y1, int[] alphas, float[] stops) {
+        LinearGradient fade = new LinearGradient(x0, y0, x1, y1, alphas, stops, Shader.TileMode.CLAMP);
+        canvas.drawRect(left, top, right, bottom, paint(new ComposeShader(picture, fade, PorterDuff.Mode.DST_IN)));
     }
 }
