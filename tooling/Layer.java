@@ -31,7 +31,9 @@ public final class Layer {
     private static final int THEME = 0x01010000, LABEL = 0x01010001, NAME = 0x01010003,
             EXPORTED = 0x01010010, AUTHORITIES = 0x01010018, MIME_TYPE = 0x01010026,
             TARGET_PACKAGE = 0x01010021, TARGET_CLASS = 0x0101002f, TITLE = 0x010101e1,
-            KEY = 0x010101e8, FOREGROUND_TYPE = 0x01010599;
+            KEY = 0x010101e8, FOREGROUND_TYPE = 0x01010599,
+            ICON = 0x01010002, ROUND_ICON = 0x0101052c, RESOURCE = 0x01010025, PROCESS = 0x01010011,
+            LAUNCH_MODE = 0x0101001d, TASK_AFFINITY = 0x01010012, NO_RECENTS = 0x01010017;
 
     private static File out;
 
@@ -47,6 +49,13 @@ public final class Layer {
 
             TableBlock table = TableBlock.load(open(apk, "resources.arsc"));
             restyle(table, Files.readAllLines(new File(args[2]).toPath()));
+            int icon = icon(table);
+            ResXmlElement application = manifest.getApplicationElement();
+            value(application, "icon", ICON, ValueType.REFERENCE, icon);
+            value(application, "roundIcon", ROUND_ICON, ValueType.REFERENCE, icon);
+            launcher(manifest, icon);
+            manifest.refreshFull();
+            save("AndroidManifest.xml", manifest.getBytes());
             table.refreshFull();
             save("resources.arsc", table.getBytes());
 
@@ -63,6 +72,87 @@ public final class Layer {
             if (rows == 0) throw new IllegalStateException("no settings screen took the KitsuTube row");
             System.out.println("package " + own);
         }
+    }
+
+    /**
+     * KitsuTube's icon in place of the drawables the launcher icon is made of.
+     * Returns the id of that icon.
+     */
+    private static int icon(TableBlock table) {
+        String[][] layers = {{"drawable", "morphe_adaptive_background_black", "background"},
+                {"drawable", "morphe_adaptive_foreground_black", "foreground"},
+                {"drawable", "morphe_adaptive_monochrome_black", "foreground"}};
+        for (String[] layer : layers) {
+            ResourceEntry resource = find(table, layer[0], layer[1]);
+            for (Entry entry : resource) {
+                if (!entry.isNull()) entry.setValueAsString("res/kitsutube/" + layer[2] + ".png");
+            }
+        }
+        return find(table, "mipmap", "morphe_launcher_black").getResourceId();
+    }
+
+    private static ResourceEntry find(TableBlock table, String type, String name) {
+        for (PackageBlock pack : table) {
+            ResourceEntry resource = table.getResource(pack, type, name);
+            if (resource != null) return resource;
+        }
+        throw new IllegalStateException("no resource " + type + "/" + name);
+    }
+
+    /** The home screen opens StartActivity, which looks for MicroG and goes on to YouTube. */
+    private static void launcher(AndroidManifestBlock manifest, int icon) {
+        ResXmlElement app = manifest.getApplicationElement();
+        List<ResXmlElement> components = new ArrayList<>();
+        Iterator<ResXmlElement> each = app.getElements();
+        while (each.hasNext()) components.add(each.next());
+        int shortcuts = 0;
+        for (ResXmlElement component : components) {
+            List<ResXmlElement> inside = new ArrayList<>();
+            Iterator<ResXmlElement> children = component.getElements();
+            while (children.hasNext()) inside.add(children.next());
+            boolean was = false;
+            for (ResXmlElement filter : inside) {
+                if (!filter.getName().equals("intent-filter")) continue;
+                List<ResXmlElement> parts = new ArrayList<>();
+                Iterator<ResXmlElement> all = filter.getElements();
+                while (all.hasNext()) parts.add(all.next());
+                for (ResXmlElement part : parts) {
+                    ResXmlAttribute name = part.searchAttributeByResourceId(NAME);
+                    if (name != null && "android.intent.category.LAUNCHER".equals(name.getValueAsString())) {
+                        filter.remove(part);
+                        was = true;
+                    }
+                }
+            }
+            if (!was) continue;
+            for (ResXmlElement meta : inside) {
+                ResXmlAttribute name = meta.searchAttributeByResourceId(NAME);
+                ResXmlAttribute resource = meta.searchAttributeByResourceId(RESOURCE);
+                if (resource != null && name != null && "android.app.shortcuts".equals(name.getValueAsString())) {
+                    shortcuts = resource.getData();
+                }
+            }
+        }
+        ResXmlElement start = activity(app, "cat.kitsune.tube.StartActivity", 0x01030237);
+        value(start, "exported", EXPORTED, ValueType.BOOLEAN, -1);
+        value(start, "icon", ICON, ValueType.REFERENCE, icon);
+        value(start, "launchMode", LAUNCH_MODE, ValueType.DEC, 1);
+        text(start, "process", PROCESS, ":setup");
+        // a task of its own, so that YouTube's task begins with YouTube's activity
+        text(start, "taskAffinity", TASK_AFFINITY, "");
+        value(start, "excludeFromRecents", NO_RECENTS, ValueType.BOOLEAN, -1);
+        ResXmlElement filter = start.newElement("intent-filter");
+        text(filter.newElement("action"), "name", NAME, "android.intent.action.MAIN");
+        text(filter.newElement("category"), "name", NAME, "android.intent.category.LAUNCHER");
+        if (shortcuts != 0) {
+            ResXmlElement meta = start.newElement("meta-data");
+            text(meta, "name", NAME, "android.app.shortcuts");
+            value(meta, "resource", RESOURCE, ValueType.REFERENCE, shortcuts);
+        }
+        ResXmlElement queries = manifest.getManifestElement().newElement("queries");
+        text(queries.newElement("package"), "name", NAME, "app.revanced.android.gms");
+        ResXmlElement install = manifest.getManifestElement().newElement("uses-permission");
+        text(install, "name", NAME, "android.permission.REQUEST_INSTALL_PACKAGES");
     }
 
     private static InputStream open(ZipFile apk, String name) throws Exception {

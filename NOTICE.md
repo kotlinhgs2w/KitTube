@@ -3,6 +3,7 @@
 | Что | Где используется | Лицензия |
 |---|---|---|
 | [Morphe patches](https://github.com/MorpheApp/morphe-patches) и [Morphe CLI](https://github.com/MorpheApp/morphe-cli) | основа APK | GPL-3.0 с условиями их NOTICE |
+| [MicroG-RE](https://github.com/MorpheApp/MicroG-RE) 7.6.1 | вложен в APK без изменений, ставится из мода | Apache-2.0 |
 | [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) | получение потоков для скачивания | GPL-3.0-or-later |
 | [liquidglass](https://github.com/ybouane/liquidglass), © Yassine Bouane | оптика стекла, перенесена в AGSL (`Glass.java`) | MIT |
 | [Material Symbols](https://github.com/google/material-design-icons), Google | значки (`Glyph.java`) | Apache-2.0 |

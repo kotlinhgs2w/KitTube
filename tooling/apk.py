@@ -49,7 +49,7 @@ def assemble(stock_path, wanted_path, replaced, out_path, deflate_many):
             else:
                 like = old.get(name)
                 method = like.compress_type if like is not None else DEFLATED
-                if name == "resources.arsc":
+                if name == "resources.arsc" or name.endswith((".apk", ".png")):
                     method = STORED
             plan.append((name, None, data, method))
             if method == DEFLATED:

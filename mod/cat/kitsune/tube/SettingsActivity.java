@@ -29,7 +29,7 @@ public final class SettingsActivity extends Activity {
 
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
             DOWNLOADS = 6, ABOUT = 7;
-    private static final String VERSION = "0.1.0";
+    private static final String VERSION = "0.2.0";
 
     private int where = HOME;
     private LinearLayout column;

@@ -45,6 +45,8 @@ DOWNLOADS = {
                        "7d6a28a58bd772f80646f6c4aa3bf5fae7836ded0702705750a5bd5d6144b583"),
     "patches.mpp": (GH + "MorpheApp/morphe-patches/releases/download/v2.5.0/patches-2.5.0.mpp",
                     "e9add83341dca919f32dc565a52aadbec3abd55cea47745bdc0f7e84a49a0412"),
+    "microg.apk": (GH + "MorpheApp/MicroG-RE/releases/download/7.6.1/microg-7.6.1-icon-arm64-v8a.apk",
+                   "eb92ceef0ce29d448e85bbb05fdf2e92a3a1aa4dbedde00ce809fb85b0349137"),
     "extractor.jar": ("https://jitpack.io/com/github/TeamNewPipe/NewPipeExtractor/v0.27.1/"
                       "NewPipeExtractor-v0.27.1.jar", None),
     "nanojson.jar": ("https://jitpack.io/com/github/TeamNewPipe/nanojson/"
@@ -283,6 +285,11 @@ def layer(sdk, base_path):
     number = 1 + max(int(n[7:-4] or 1) for n in dex)
     changed["classes%d.dex" % number] = mod_dex(sdk)
     changed["assets/kitsutube/extractor.jar"] = extractor_jar(sdk)
+    for name, source in (("assets/kitsutube/microg.apk", tool("microg.apk")),
+                         ("res/kitsutube/foreground.png", os.path.join(ROOT, "art", "foreground.png")),
+                         ("res/kitsutube/background.png", os.path.join(ROOT, "art", "background.png"))):
+        with open(source, "rb") as handle:
+            changed[name] = handle.read()
     return changed
 
 
