@@ -40,6 +40,8 @@ import java.util.zip.ZipFile;
  * 2. The player's streaming model (VideoStreamingData in 21.35.448) tells Watch
  *    which video it is built for.
  * 3. Typeface.create goes through cat.kitsune.tube.Skin, which puts the chosen font in.
+ * 4. Paint.setColor and GradientDrawable.setColor go through Skin too, for the
+ *    colours that do not come from resources.
  * Only the dex files that changed are written.
  */
 public final class Hook {
@@ -51,7 +53,7 @@ public final class Hook {
 
     private static final String TYPEFACE = "Landroid/graphics/Typeface;", SKIN = "Lcat/kitsune/tube/Skin;";
 
-    private static int states, metadata, models, fonts;
+    private static int states, metadata, models, fonts, paints;
 
     public static void main(String[] args) throws Exception {
         File out = new File(args[1]);
@@ -71,7 +73,7 @@ public final class Hook {
             throw new IllegalStateException("hooks did not apply: " + states + ", " + metadata + ", " + models);
         }
         System.out.println("hooks: playback state " + states + ", metadata " + metadata + ", model " + models
-                + ", font " + fonts);
+                + ", font " + fonts + ", colour " + paints);
     }
 
     /** The Watch method that stands in for this call, or null. */
@@ -95,6 +97,20 @@ public final class Hook {
         return first.equals(TYPEFACE) || first.equals("Ljava/lang/String;") ? call : null;
     }
 
+    /** The setColor(int) calls that paint something: the class they are made on, or null. */
+    private static String paint(Instruction instruction) {
+        if (instruction.getOpcode() != Opcode.INVOKE_VIRTUAL
+                && instruction.getOpcode() != Opcode.INVOKE_VIRTUAL_RANGE) return null;
+        MethodReference call = (MethodReference) ((ReferenceInstruction) instruction).getReference();
+        if (!call.getName().equals("setColor") || call.getParameterTypes().size() != 1
+                || !call.getParameterTypes().get(0).toString().equals("I")) return null;
+        String on = call.getDefiningClass();
+        if (on.equals("Landroid/graphics/Paint;") || on.equals("Landroid/text/TextPaint;")) {
+            return "Landroid/graphics/Paint;";
+        }
+        return on.equals("Landroid/graphics/drawable/GradientDrawable;") ? on : null;
+    }
+
     private static boolean isModel(Method method) {
         if (!method.getDefiningClass().equals(MODEL) || !method.getName().equals("<init>")) return false;
         List<? extends CharSequence> takes = method.getParameterTypes();
@@ -108,7 +124,7 @@ public final class Hook {
                 if (isModel(method)) return true;
                 if (method.getImplementation() == null) continue;
                 for (Instruction instruction : method.getImplementation().getInstructions()) {
-                    if (standIn(instruction) != null || font(instruction) != null) return true;
+                    if (standIn(instruction) != null || font(instruction) != null || paint(instruction) != null) return true;
                 }
             }
         }
@@ -138,6 +154,21 @@ public final class Hook {
             public Rewriter<Instruction> getInstructionRewriter(Rewriters rewriters) {
                 Rewriter<Instruction> usual = super.getInstructionRewriter(rewriters);
                 return instruction -> {
+                    String painted = paint(instruction);
+                    if (painted != null) {
+                        paints++;
+                        ImmutableMethodReference ours = new ImmutableMethodReference(SKIN, "setColor",
+                                Arrays.asList(painted, "I"), "V");
+                        if (instruction instanceof Instruction35c) {
+                            Instruction35c c = (Instruction35c) instruction;
+                            return new ImmutableInstruction35c(Opcode.INVOKE_STATIC, c.getRegisterCount(),
+                                    c.getRegisterC(), c.getRegisterD(), c.getRegisterE(), c.getRegisterF(),
+                                    c.getRegisterG(), ours);
+                        }
+                        Instruction3rc r = (Instruction3rc) instruction;
+                        return new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, r.getStartRegister(),
+                                r.getRegisterCount(), ours);
+                    }
                     MethodReference create = font(instruction);
                     if (create != null) {
                         fonts++;

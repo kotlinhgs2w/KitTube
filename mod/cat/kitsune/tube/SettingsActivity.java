@@ -28,9 +28,10 @@ import android.widget.Toast;
 public final class SettingsActivity extends Activity {
 
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
-            DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13;
+            DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13,
+            AMBIENT = 14;
     private static final int PICK_BACKUP = 1;
-    private static final String VERSION = "0.5.0";
+    private static final String VERSION = "0.6.0";
 
     private int where = HOME;
     private LinearLayout column;
@@ -87,6 +88,7 @@ public final class SettingsActivity extends Activity {
             case STATS: stats(); break;
             case SERVICE: service(); break;
             case TOGETHER: together(); break;
+            case AMBIENT: ambient(); break;
             default: home();
         }
         if (where >= LOOK && where <= FONT && Skin.signature(this) != Skin.applied) {
@@ -131,6 +133,7 @@ public final class SettingsActivity extends Activity {
                 go("download", "Скачивание", "Кнопка под видео и папка", DOWNLOADS),
                 go("group", "Смотреть вместе", "До четырёх человек, по коду комнаты", TOGETHER),
                 go("play", "Плеер и лента", "Рекламные вставки, вкладки", PLAYER),
+                go("contrast", "Амбиент-свет", Glow.MODES[Glow.mode(this)], AMBIENT),
                 go("lock", "Приватность", "Код на вход, чистые ссылки", PRIVACY),
                 go("star", "Фишки и комфорт", "Кот, защита экрана, точки", FUN),
                 go("motion", "Итоги недели", "Сколько смотрели и пропустили", STATS),
@@ -304,6 +307,38 @@ public final class SettingsActivity extends Activity {
         group(flag("tune", "Убрать Shorts", null, "hide_shorts"),
                 flag("tune", "Убрать «Подписки»", null, "hide_subs"),
                 flag("tune", "Убрать «Создать»", null, "hide_create"));
+    }
+
+    private void ambient() {
+        back("Амбиент-свет");
+        section("Режим");
+        View[] modes = new View[Glow.MODES.length];
+        for (int i = 0; i < modes.length; i++) {
+            modes[i] = choice("ambient", i, Glow.mode(this), Glow.MODES[i], Glow.MODE_NOTES[i]);
+        }
+        group(modes);
+        if (Glow.mode(this) != 0) {
+            choices("Яркость", "ambient_power", Glow.power(this), Glow.POWERS);
+            choices("Как далеко тянется", "ambient_size", Glow.size(this), Glow.SIZES);
+            choices("Размытие", "ambient_soft", Glow.softness(this), Glow.SOFTNESS);
+        }
+        note("Свет виден на странице видео, в комментариях и по бокам на весь экран. Лучше всего в тёмной "
+                + "теме. Свой «Амбиент-режим» YouTube в настройках плеера можно выключить, чтобы они не "
+                + "накладывались.");
+    }
+
+    private void choices(String title, String key, int now, String[] names) {
+        section(title);
+        View[] rows = new View[names.length];
+        for (int i = 0; i < rows.length; i++) rows[i] = choice(key, i, now, names[i], null);
+        group(rows);
+    }
+
+    private View choice(String key, int value, int now, String name, String note) {
+        return option("contrast", name, note, value == now, () -> {
+            Style.put(this, key, value);
+            show(false);
+        });
     }
 
     private void together() {

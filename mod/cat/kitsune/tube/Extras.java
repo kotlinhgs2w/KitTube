@@ -163,6 +163,7 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
         }
         if (activity.getClass().getName().startsWith("cat.kitsune.")) return;
         Chrome.attach(activity);
+        Glow.attach(activity);
         overlay(activity);
     }
 
@@ -282,7 +283,7 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
     }
 
     @Override public void onActivityCreated(Activity a, Bundle b) {}
-    @Override public void onActivityPaused(Activity a) {}
+    @Override public void onActivityPaused(Activity a) { Glow.detach(a); }
     @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
     @Override public void onActivityDestroyed(Activity a) {}
 }

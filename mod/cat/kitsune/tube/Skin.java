@@ -11,6 +11,8 @@ import android.content.res.Resources;
 import android.content.res.loader.AssetsProvider;
 import android.content.res.loader.ResourcesLoader;
 import android.content.res.loader.ResourcesProvider;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.Typeface;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
@@ -53,6 +55,7 @@ public final class Skin {
             applied = signature(c);
             family = familyOf(c);
             theme(c);
+            literals(c);
             File file = new File(c.getFilesDir(), "kitsutube-skin.arsc");
             try (FileOutputStream out = new FileOutputStream(file)) {
                 out.write(table(c));
@@ -134,6 +137,42 @@ public final class Skin {
     private static Typeface swap(Typeface base) {
         if (family == null || base == Typeface.MONOSPACE || base == Typeface.SERIF) return base;
         return Typeface.create(family, Typeface.NORMAL);
+    }
+
+    // ----------------------------------------------- colours written in the code
+
+    /*
+     * Comments, chips and links are drawn from colours YouTube sends or keeps in
+     * its code, not from resources. The same stock values are swapped as they are
+     * painted; see tooling/Hook.java.
+     */
+    private static int[] stock, ours;
+
+    private static int swapped(int colour) {
+        int[] from = stock;
+        if (from == null) return colour;
+        for (int i = 0; i < from.length; i++) {
+            if (from[i] == colour) return ours[i];
+        }
+        return colour;
+    }
+
+    public static void setColor(Paint paint, int colour) {
+        paint.setColor(swapped(colour));
+    }
+
+    public static void setColor(GradientDrawable drawable, int colour) {
+        drawable.setColor(swapped(colour));
+    }
+
+    private static void literals(Context c) {
+        Tone l = tone(c, Style.get(c), false), d = tone(c, Style.get(c), true);
+        stock = new int[] {0xFFFFFFFF, 0xFFF9F9F9, 0xFFF2F2F2, 0xFFF1F1F1, 0xFFE5E5E5,
+                0xFF0F0F0F, 0xFF212121, 0xFF282828, 0xFF272727,
+                0xFF065FD4, 0xFF3EA6FF, 0xFFFF0000, 0xFFFF0033};
+        ours = new int[] {l.page, l.page, l.chip, l.chip, l.chip,
+                d.page, d.raised, d.raised, d.chip,
+                l.accent, d.accent, l.accent, l.accent};
     }
 
     // --------------------------------------------------------------- colours
