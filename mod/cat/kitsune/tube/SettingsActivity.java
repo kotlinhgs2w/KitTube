@@ -1,0 +1,551 @@
+/*
+ * KitsuTube (GPL-3.0). The settings of the mod.
+ */
+package cat.kitsune.tube;
+
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+public final class SettingsActivity extends Activity {
+
+    private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
+            DOWNLOADS = 6, ABOUT = 7;
+    private static final String VERSION = "0.1.0";
+
+    private int where = HOME;
+    private LinearLayout column;
+    private ScrollView scroll;
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(Style.themed(base));
+    }
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        if (getActionBar() != null) getActionBar().hide();
+        where = saved != null ? saved.getInt("page") : getIntent().getIntExtra("page", HOME);
+        show(false);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("page", where);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (where == HOME) super.onBackPressed();
+        else open(where >= DESIGN && where <= FONT ? LOOK : HOME);
+    }
+
+    private void open(int page) {
+        where = page;
+        scroll = null;
+        show(Style.prefs(this).getBoolean("motion", true));
+    }
+
+    /** Build the page again, keeping the place in it. */
+    private void show(boolean enter) {
+        final int at = scroll == null ? 0 : scroll.getScrollY();
+        column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(px(12), px(36), px(12), px(28));
+        switch (where) {
+            case LOOK: look(); break;
+            case DESIGN: design(); break;
+            case THEME: theme(); break;
+            case ACCENT: accent(); break;
+            case FONT: font(); break;
+            case DOWNLOADS: downloads(); break;
+            case ABOUT: about(); break;
+            default: home();
+        }
+        scroll = new ScrollView(this);
+        scroll.addView(column);
+        scroll.setBackground(new Style.Page(this, Style.get(this)));
+        scroll.post(() -> scroll.scrollTo(0, at));
+        int page = Style.page(this, Style.get(this));
+        getWindow().setStatusBarColor(page);
+        getWindow().setNavigationBarColor(page);
+        getWindow().getDecorView().setSystemUiVisibility(Style.night(this) ? 0
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        setContentView(scroll);
+        if (!enter) return;
+        for (int i = 0; i < column.getChildCount(); i++) {
+            View one = column.getChildAt(i);
+            one.setAlpha(0f);
+            one.setTranslationY(px(14));
+            one.animate().alpha(1f).translationY(0f).setStartDelay(25L * Math.min(i, 8)).setDuration(320L)
+                    .setInterpolator(new DecelerateInterpolator(2f)).start();
+        }
+    }
+
+    // ---------------------------------------------------------------- pages
+
+    private void home() {
+        hero("KitsuTube", "YouTube 21.35.448 · версия " + VERSION);
+        section("Основные настройки");
+        tiles(tile("palette", "Оформление", Style.NAMES[Style.get(this)], () -> open(LOOK)),
+                tile("download", "Скачивание", "Качество и FPS", () -> open(DOWNLOADS)));
+        section("Все разделы");
+        group(go("palette", "Оформление", "Стиль интерфейса, тема, цвета и шрифт", LOOK),
+                go("download", "Скачивание", "Кнопка под видео и папка", DOWNLOADS),
+                row("play", "Реклама, Shorts и плеер", "Настройки патчей Morphe", null, this::openMorphe),
+                go("info", "О проекте", "Версия, исходники и участники", ABOUT));
+    }
+
+    private void look() {
+        back("Оформление");
+        section("Стиль");
+        group(go("style", "Стиль интерфейса", Style.NAMES[Style.get(this)], DESIGN),
+                go("contrast", "Тема", Style.THEME_NAMES[Style.themeChoice(this)]
+                        + (Style.amoled(this) ? " · AMOLED" : ""), THEME),
+                go("colors", "Акцент и цвета", Style.ACCENT_NAMES[Style.accentChoice(this)], ACCENT),
+                go("font", "Шрифт", Style.FONT_NAMES[Style.fontChoice(this)], FONT));
+        section("Нижняя панель и движение");
+        group(flag("tune", "Отметка активной вкладки", "Пилюля, рамка или точка — по стилю", "pill"),
+                flag("motion", "Анимации", "Появление разделов в настройках", "motion"));
+    }
+
+    private void design() {
+        back("Стиль интерфейса");
+        section("Как выглядят панель и экраны мода");
+        for (int i = 0; i < Style.NAMES.length; i++) {
+            column.addView(preview(i), gap(-1, -2, 8));
+        }
+    }
+
+    private void theme() {
+        back("Тема");
+        section("Светлая или тёмная");
+        View[] rows = new View[Style.THEME_NAMES.length];
+        for (int i = 0; i < rows.length; i++) {
+            final int choice = i;
+            rows[i] = option("contrast", Style.THEME_NAMES[i], null, Style.themeChoice(this) == i, () -> {
+                Style.put(this, "theme", choice);
+                recreate();
+            });
+        }
+        group(rows);
+        group(flag("contrast", "AMOLED", "Чистый чёрный вместо тёмно-серого", "amoled"));
+        note("Тема действует на экраны KitsuTube. Нижняя панель следует за темой самого YouTube.");
+
+        section("Готовые темы");
+        group(preset("Классическая", "Красный акцент, обычный фон", 1, 0, 0),
+                preset("Синяя", "Синий акцент, голубоватый фон", 4, 4, 4),
+                preset("Вайс-Сити", "Розовый акцент, сливовая ночь", 6, 5, 5),
+                preset("Сбросить", "Цвета из обоев и фон стиля", 0, 0, 0));
+    }
+
+    private void accent() {
+        back("Акцент и цвета");
+        section("Акцент · " + Style.ACCENT_NAMES[Style.accentChoice(this)]);
+        LinearLayout first = dots(), second = dots();
+        for (int i = 0; i < Style.ACCENT_NAMES.length; i++) {
+            final int choice = i;
+            (i < 4 ? first : second).addView(dot(Style.seed(this, i), Style.accentChoice(this) == i,
+                    Style.ACCENT_NAMES[i], () -> {
+                        Style.put(this, "accent", choice);
+                        show(false);
+                    }), new LinearLayout.LayoutParams(0, px(48), 1f));
+        }
+        LinearLayout both = new LinearLayout(this);
+        both.setOrientation(LinearLayout.VERTICAL);
+        both.setPadding(px(10), px(10), px(10), px(10));
+        both.addView(first);
+        both.addView(second);
+        group(both);
+
+        section("Свой цвет");
+        LinearLayout hue = new LinearLayout(this);
+        hue.setOrientation(LinearLayout.VERTICAL);
+        hue.setPadding(px(12), px(16), px(12), px(16));
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(359);
+        float[] hsv = new float[3];
+        Color.colorToHSV(Style.seed(this, Style.CUSTOM), hsv);
+        bar.setProgress((int) hsv[0]);
+        int[] wheel = new int[7];
+        for (int i = 0; i < wheel.length; i++) wheel[i] = Color.HSVToColor(new float[] {i * 60 % 360, 0.85f, 0.9f});
+        GradientDrawable rainbow = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, wheel);
+        rainbow.setCornerRadius(px(6));
+        rainbow.setSize(-1, px(12));
+        bar.setProgressDrawable(rainbow);
+        bar.setThumbTintList(ColorStateList.valueOf(Style.ink(this)));
+        bar.setContentDescription("Оттенок своего цвета");
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int value, boolean byHand) {}
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                Style.prefs(SettingsActivity.this).edit()
+                        .putInt("accent_custom", Color.HSVToColor(new float[] {s.getProgress(), 0.85f, 0.85f}))
+                        .putInt("accent", Style.CUSTOM).apply();
+                show(false);
+            }
+        });
+        hue.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        group(hue);
+
+        backgrounds("Фон в светлой теме", "page_light", Style.LIGHT_PAGES, 0xFFEDEDED);
+        backgrounds("Фон в тёмной теме", "page_dark", Style.DARK_PAGES, 0xFF2A2A2E);
+    }
+
+    private void backgrounds(String name, String key, int[] pages, int auto) {
+        section(name);
+        LinearLayout row = dots();
+        row.setPadding(px(10), px(12), px(10), px(12));
+        int chosen = Style.prefs(this).getInt(key, 0);
+        for (int i = 0; i < pages.length; i++) {
+            final int choice = i;
+            row.addView(dot(i == 0 ? auto : pages[i], chosen == i, i == 0 ? "Фон стиля" : "Фон " + i, () -> {
+                Style.put(this, key, choice);
+                show(false);
+            }), new LinearLayout.LayoutParams(0, px(48), 1f));
+        }
+        group(row);
+    }
+
+    private void font() {
+        back("Шрифт");
+        section("Для экранов мода и подписей нижней панели");
+        View[] rows = new View[Style.FONT_NAMES.length];
+        for (int i = 0; i < rows.length; i++) {
+            final int choice = i;
+            rows[i] = option("font", Style.FONT_NAMES[i], null, Style.fontChoice(this) == i, () -> {
+                Style.put(this, "font", choice);
+                show(false);
+            });
+        }
+        group(rows);
+    }
+
+    private void downloads() {
+        back("Скачивание");
+        section("Кнопка под видео");
+        SharedPreferences morphe = getSharedPreferences("morphe_prefs", Context.MODE_PRIVATE);
+        group(toggle("download", "Скачивать через KitsuTube", "Список качества и FPS по кнопке «Скачать»",
+                morphe.getBoolean("morphe_external_downloader_action_button", true), on -> {
+                    morphe.edit().putBoolean("morphe_external_downloader_action_button", on)
+                            .putString("morphe_external_downloader_name", getPackageName()).apply();
+                    Toast.makeText(this, "Перезапустите приложение", Toast.LENGTH_SHORT).show();
+                }));
+        section("Файлы");
+        group(row("folder", "Открыть загрузки", "Загрузки/KitsuTube", null,
+                () -> startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))));
+    }
+
+    private void about() {
+        back("О проекте");
+        section("KitsuTube " + VERSION);
+        group(web("link", "Исходный код", "github.com/siggmaez/KitsuTube · GPL-3.0",
+                        "https://github.com/siggmaez/KitsuTube"),
+                web("info", "Morphe patches", "База: реклама, фон, SponsorBlock",
+                        "https://github.com/MorpheApp/morphe-patches"),
+                web("download", "NewPipeExtractor", "Получение потоков, GPL-3.0",
+                        "https://github.com/TeamNewPipe/NewPipeExtractor"),
+                web("palette", "liquidglass", "Оптика стекла, MIT, Yassine Bouane",
+                        "https://github.com/ybouane/liquidglass"),
+                web("star", "Значки Material Symbols", "Google, Apache 2.0",
+                        "https://github.com/google/material-design-icons"));
+    }
+
+    // ---------------------------------------------------------------- pieces
+
+    /** A style shown as itself: its page, a plate of its own and its mark. */
+    private View preview(int style) {
+        boolean on = Style.get(this) == style;
+        FrameLayout stage = new FrameLayout(this);
+        stage.setBackground(new Style.Page(this, style));
+        stage.setPadding(px(8), px(8), px(8), px(8));
+        stage.setClipToOutline(true);
+        stage.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), px(24));
+            }
+        });
+        LinearLayout plate = new LinearLayout(this);
+        plate.setGravity(Gravity.CENTER_VERTICAL);
+        plate.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        plate.setPadding(px(20), px(18), px(20), px(18));
+        plate.setBackground(on ? Style.chosen(this, style) : Style.plate(this, style, 26, 26));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(text(Style.NAMES[style], 17, true, Style.ink(this)));
+        TextView small = text(Style.ABOUT[style], 13, false, Style.ink(this));
+        small.setAlpha(0.72f);
+        words.addView(small);
+        plate.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (on) {
+            ImageView tick = new ImageView(this);
+            tick.setImageDrawable(new Glyph("check", Style.accent(this)));
+            plate.addView(tick, new LinearLayout.LayoutParams(px(28), px(28)));
+        }
+        stage.addView(plate, new FrameLayout.LayoutParams(-1, -2));
+        plate.setOnClickListener(v -> {
+            Style.put(this, "style", style);
+            show(false);
+        });
+        return stage;
+    }
+
+    private void hero(String name, String note) {
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(px(24), px(28), px(24), px(26));
+        boolean night = Style.night(this);
+        int base = Style.mix(Style.accent(this), 0xFF000000, night ? 0.55f : 0.08f);
+        GradientDrawable fill = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {base, Style.mix(base, 0xFF000000, 0.3f)});
+        fill.setCornerRadius(px(Style.get(this) == Style.TERMINAL ? 3 : Style.get(this) == Style.ACRYLIC ? 8 : 32));
+        hero.setBackground(fill);
+        hero.addView(text(name, 34, true, 0xFFFFFFFF));
+        hero.addView(text(note, 14, false, 0xD9FFFFFF));
+        column.addView(hero);
+    }
+
+    private void back(String name) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView arrow = new ImageView(this);
+        arrow.setImageDrawable(new Glyph("back", Style.ink(this)));
+        arrow.setPadding(px(11), px(11), px(11), px(11));
+        arrow.setContentDescription("Назад");
+        arrow.setOnClickListener(v -> onBackPressed());
+        bar.addView(arrow, new LinearLayout.LayoutParams(px(46), px(46)));
+        TextView title = text(name, 24, true, Style.ink(this));
+        title.setPadding(px(8), 0, 0, 0);
+        bar.addView(title);
+        column.addView(bar);
+    }
+
+    private void section(String name) {
+        TextView view = text(name, 14, true, Style.accent(this));
+        view.setPadding(px(20), px(20), px(16), px(8));
+        column.addView(view);
+    }
+
+    private void note(String words) {
+        TextView view = text(words, 12, false, Style.ink(this));
+        view.setAlpha(0.65f);
+        view.setPadding(px(20), px(8), px(16), 0);
+        column.addView(view);
+    }
+
+    private void tiles(View left, View right) {
+        LinearLayout pair = new LinearLayout(this);
+        LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, px(132), 1f);
+        LinearLayout.LayoutParams b = new LinearLayout.LayoutParams(0, px(132), 1f);
+        a.rightMargin = px(2);
+        b.leftMargin = px(2);
+        pair.addView(left, a);
+        pair.addView(right, b);
+        column.addView(pair);
+    }
+
+    private View tile(String icon, String name, String note, Runnable tap) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setPadding(px(18), px(14), px(16), px(14));
+        dress(tile, 28, 28);
+        FrameLayout top = new FrameLayout(this);
+        ImageView glyph = new ImageView(this);
+        glyph.setImageDrawable(new Glyph(icon, Style.accent(this)));
+        top.addView(glyph, new FrameLayout.LayoutParams(px(30), px(30), Gravity.END));
+        tile.addView(top);
+        tile.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
+        tile.addView(text(name, 17, true, Style.ink(this)));
+        TextView small = text(note, 12, false, Style.ink(this));
+        small.setAlpha(0.7f);
+        small.setSingleLine(true);
+        tile.addView(small);
+        tile.setOnClickListener(v -> tap.run());
+        return tile;
+    }
+
+    private interface Flip {
+        void to(boolean on);
+    }
+
+    private View toggle(String icon, String name, String note, boolean on, Flip flip) {
+        Toggle control = new Toggle(this, on);
+        boolean[] state = {on};
+        View row = row(icon, name, note, control, () -> {
+            state[0] = !state[0];
+            control.set(state[0]);
+            flip.to(state[0]);
+        });
+        control.setOnClickListener(v -> row.performClick());
+        return row;
+    }
+
+    /** A switch over one of the mod's own yes-or-no settings. */
+    private View flag(String icon, String name, String note, String key) {
+        boolean fallback = !key.equals("amoled");
+        return toggle(icon, name, note, Style.prefs(this).getBoolean(key, fallback), on -> {
+            Style.prefs(this).edit().putBoolean(key, on).apply();
+            if (key.equals("amoled")) column.postDelayed(() -> show(false), 240);
+        });
+    }
+
+    private View go(String icon, String name, String note, int page) {
+        return row(icon, name, note, null, () -> open(page));
+    }
+
+    private View web(String icon, String name, String note, String url) {
+        return row(icon, name, note, null, () -> visit(url));
+    }
+
+    private View option(String icon, String name, String note, boolean on, Runnable tap) {
+        ImageView tick = new ImageView(this);
+        if (on) tick.setImageDrawable(new Glyph("check", Style.accent(this)));
+        tick.setMinimumWidth(px(26));
+        tick.setMinimumHeight(px(26));
+        View row = row(on ? "check" : icon, name, note, tick, tap);
+        row.setSelected(on);
+        return row;
+    }
+
+    private View preset(String name, String note, int accent, int light, int dark) {
+        return row("palette", name, note, null, () -> {
+            Style.prefs(this).edit().putInt("accent", accent).putInt("page_light", light)
+                    .putInt("page_dark", dark).apply();
+            show(false);
+        });
+    }
+
+    private View row(String icon, String name, String note, View end, Runnable tap) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(16), px(14), px(18), px(14));
+        row.setMinimumHeight(px(64));
+
+        ImageView badge = new ImageView(this);
+        GradientDrawable round = new GradientDrawable();
+        if (Style.get(this) == Style.TERMINAL) round.setCornerRadius(px(3));
+        else round.setShape(GradientDrawable.OVAL);
+        round.setColor(Style.container(this));
+        badge.setBackground(round);
+        badge.setImageDrawable(new Glyph(icon, Style.night(this) ? 0xFFFFFFFF : Style.accent(this)));
+        badge.setPadding(px(9), px(9), px(9), px(9));
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(px(40), px(40));
+        at.rightMargin = px(16);
+        row.addView(badge, at);
+
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(text(name, 16, false, Style.ink(this)));
+        if (note != null) {
+            TextView small = text(note, 13, false, Style.ink(this));
+            small.setAlpha(0.7f);
+            words.addView(small);
+        }
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (end != null) {
+            LinearLayout.LayoutParams edge = new LinearLayout.LayoutParams(-2, -2);
+            edge.leftMargin = px(12);
+            row.addView(end, edge);
+        }
+        if (tap != null) row.setOnClickListener(v -> tap.run());
+        return row;
+    }
+
+    private LinearLayout dots() {
+        return new LinearLayout(this);
+    }
+
+    private View dot(int colour, boolean on, String name, Runnable tap) {
+        ImageView dot = new ImageView(this);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setShape(GradientDrawable.OVAL);
+        fill.setColor(colour);
+        fill.setStroke(px(1), 0x55808080);
+        dot.setBackground(fill);
+        if (on) {
+            boolean pale = Color.luminance(colour) > 0.5f;
+            dot.setImageDrawable(new Glyph("check", pale ? 0xFF000000 : 0xFFFFFFFF));
+            dot.setPadding(px(9), px(9), px(9), px(9));
+        }
+        dot.setContentDescription(name);
+        dot.setOnClickListener(v -> tap.run());
+        FrameLayout cell = new FrameLayout(this);
+        cell.addView(dot, new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER));
+        return cell;
+    }
+
+    /** Rows of one card: round outside, small corners where they meet. */
+    private void group(View... rows) {
+        for (int i = 0; i < rows.length; i++) {
+            dress(rows[i], i == 0 ? 24 : 6, i == rows.length - 1 ? 24 : 6);
+            boolean apart = Style.get(this) == Style.NEUMO;
+            column.addView(rows[i], gap(-1, -2, apart && i == 0 ? 4 : 2));
+        }
+    }
+
+    private LinearLayout.LayoutParams gap(int width, int height, int top) {
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(width, height);
+        at.topMargin = px(top);
+        return at;
+    }
+
+    private void dress(View view, int top, int bottom) {
+        int style = Style.get(this);
+        if (style == Style.NEUMO) {
+            // the soft shadow needs the software canvas and room around the plate
+            view.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            view.setPadding(view.getPaddingLeft() + px(6), view.getPaddingTop() + px(4),
+                    view.getPaddingRight() + px(6), view.getPaddingBottom() + px(4));
+            view.setBackground(Style.plate(this, style, top, bottom));
+            return;
+        }
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22808080),
+                Style.plate(this, style, top, bottom), null));
+    }
+
+    private TextView text(String value, int size, boolean bold, int colour) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(colour);
+        view.setTypeface(Style.font(this, bold));
+        return view;
+    }
+
+    private void openMorphe() {
+        startActivity(new Intent().setClassName(getPackageName(), "com.google.android.gms.common.api.GoogleApiActivity")
+                .setData(Uri.parse("morphe_settings_intent")));
+    }
+
+    private void visit(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception nothing) {
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private int px(float dp) {
+        return Math.round(Style.dp(this, dp));
+    }
+}
