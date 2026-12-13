@@ -37,9 +37,9 @@ VERSION = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
 BASE_VERSION = "21.35.448"
 BASE_SHA256_CERT = "5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6"
 MIN_SDK = 31
-# Only what the app cannot do without, and nothing else of Morphe's: signing in through
-# MicroG, video that does not stop, and the hook that hands the Download button to us.
-PATCHES = ["GmsCore support", "Spoof video streams", "Downloads"]
+# As little of Morphe's as will do: signing in through MicroG, video that does not stop,
+# the hook that hands the Download button to us, and its ad blocking.
+PATCHES = ["GmsCore support", "Spoof video streams", "Downloads", "Hide ads"]
 
 GH = "https://github.com/"
 MAVEN = "https://repo1.maven.org/maven2/"

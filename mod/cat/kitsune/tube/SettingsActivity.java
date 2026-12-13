@@ -30,7 +30,7 @@ public final class SettingsActivity extends Activity {
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
             DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13;
     private static final int PICK_BACKUP = 1;
-    private static final String VERSION = "0.4.0";
+    private static final String VERSION = "0.4.1";
 
     private int where = HOME;
     private LinearLayout column;
@@ -273,7 +273,7 @@ public final class SettingsActivity extends Activity {
         section("KitsuTube " + VERSION);
         group(web("link", "Исходный код", "github.com/siggmaez/KitsuTube · GPL-3.0",
                         "https://github.com/siggmaez/KitsuTube"),
-                web("info", "Morphe patches", "Вход через MicroG и воспроизведение",
+                web("info", "Morphe patches", "Вход через MicroG, воспроизведение, реклама",
                         "https://github.com/MorpheApp/morphe-patches"),
                 web("download", "NewPipeExtractor", "Получение потоков, GPL-3.0",
                         "https://github.com/TeamNewPipe/NewPipeExtractor"),
@@ -288,7 +288,7 @@ public final class SettingsActivity extends Activity {
         section("Рекламные вставки в видео");
         group(flag("play", "Пропускать вставки", "Спонсоры и самореклама по базе SponsorBlock", "sponsor"));
         note("При включении приложение спрашивает у sponsor.ajay.app вставки для видео: уходят только 4 знака "
-                + "хеша его номера. Реклама самого YouTube этим не убирается.");
+                + "хеша его номера. Реклама самого YouTube убирается отдельно и всегда.");
         section("Нижняя панель");
         group(flag("tune", "Убрать Shorts", null, "hide_shorts"),
                 flag("tune", "Убрать «Подписки»", null, "hide_subs"),
