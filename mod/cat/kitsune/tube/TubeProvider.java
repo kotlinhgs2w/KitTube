@@ -19,6 +19,7 @@ public final class TubeProvider extends ContentProvider {
         Context context = getContext();
         sendDownloadsHere(context);
         Watch.context = context.getApplicationContext();
+        Skin.load(context);
         Extras.install((Application) context.getApplicationContext());
         return true;
     }

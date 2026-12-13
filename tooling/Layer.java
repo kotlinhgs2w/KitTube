@@ -52,6 +52,10 @@ public final class Layer {
             ResXmlElement application = manifest.getApplicationElement();
             int icon = application.searchAttributeByResourceId(ICON).getData();
             icon(table);
+            // the base patches' own settings row, under a name that says what it is
+            for (Entry entry : find(table, "string", "morphe_settings_title")) {
+                if (!entry.isNull()) entry.setValueAsString("Настройки мода");
+            }
             text(application, "label", LABEL, "KitsuTube");
             value(application, "icon", ICON, ValueType.REFERENCE, icon);
             value(application, "roundIcon", ROUND_ICON, ValueType.REFERENCE, icon);

@@ -11,8 +11,11 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Shader;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -129,6 +132,11 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
     // ------------------------------------------------------------- lifecycle
 
     @Override
+    public void onActivityPreCreated(Activity activity, Bundle saved) {
+        Skin.attach(activity.getResources());
+    }
+
+    @Override
     public void onActivityStarted(Activity activity) {
         if (started++ == 0 && !changing) {
             since = SystemClock.elapsedRealtime();
@@ -164,8 +172,10 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
         SharedPreferences own = Style.prefs(activity);
         boolean cat = own.getBoolean("cat", false), dots = own.getBoolean("dots_motion", false);
         boolean burn = own.getBoolean("burn", false);
+        int style = Style.get(activity);
+        boolean grid = style == Style.DOTS || style == Style.TERMINAL || style == Style.ACRYLIC;
         Overlay over = overlays.get(root);
-        if (!cat && !dots && !burn) {
+        if (!cat && !dots && !burn && !grid) {
             if (over != null) {
                 ((ViewGroup) root).removeView(over);
                 overlays.remove(root);
@@ -178,7 +188,7 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
             overlays.put(root, over);
             ((ViewGroup) root).addView(over, new ViewGroup.LayoutParams(-1, -1));
         }
-        over.set(cat, dots, burn);
+        over.set(cat, dots, burn, grid ? style : -1);
     }
 
     /** Drawn above everything; touches go through it. */
@@ -187,7 +197,8 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
         private final float unit;
         private boolean cat, dots, burn;
         private float at;
-        private int minute;
+        private int minute, texture = -1;
+        private Paint fill;
 
         Overlay(Context context) {
             super(context);
@@ -195,7 +206,35 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
-        void set(boolean cat, boolean dots, boolean burn) {
+        /** The style's grain over the whole app; a tiled bitmap, so it costs one draw. */
+        private void texture(int style) {
+            if (style == texture) return;
+            texture = style;
+            fill = null;
+            if (style < 0) return;
+            int side = Math.round((style == Style.DOTS ? 14 : style == Style.TERMINAL ? 4 : 64) * unit);
+            Bitmap tile = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+            Canvas on = new Canvas(tile);
+            Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+            if (style == Style.DOTS) {
+                ink.setColor(0x38808080);
+                on.drawCircle(side / 2f, side / 2f, 1.1f * unit, ink);
+            } else if (style == Style.TERMINAL) {
+                ink.setColor(0x1600FF66);
+                on.drawRect(0, 0, side, unit, ink);
+            } else {
+                java.util.Random random = new java.util.Random(7);
+                for (int i = 0; i < side * side / 6; i++) {
+                    ink.setColor(random.nextBoolean() ? 0x14FFFFFF : 0x14000000);
+                    on.drawPoint(random.nextInt(side), random.nextInt(side), ink);
+                }
+            }
+            fill = new Paint();
+            fill.setShader(new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
+        }
+
+        void set(boolean cat, boolean dots, boolean burn, int style) {
+            texture(style);
             this.cat = cat;
             this.dots = dots;
             this.burn = burn;
@@ -205,6 +244,8 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
 
         @Override
         protected void onDraw(Canvas canvas) {
+            // not over a video that fills a sideways screen
+            if (fill != null && getHeight() > getWidth()) canvas.drawPaint(fill);
             if (dots) {
                 paint.setColor(0x80808080);
                 for (int i = 1; i <= 5; i++) {

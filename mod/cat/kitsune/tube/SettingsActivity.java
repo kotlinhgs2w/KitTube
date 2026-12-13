@@ -30,7 +30,7 @@ public final class SettingsActivity extends Activity {
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
             DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13;
     private static final int PICK_BACKUP = 1;
-    private static final String VERSION = "0.4.1";
+    private static final String VERSION = "0.5.0";
 
     private int where = HOME;
     private LinearLayout column;
@@ -89,6 +89,9 @@ public final class SettingsActivity extends Activity {
             case TOGETHER: together(); break;
             default: home();
         }
+        if (where >= LOOK && where <= FONT && Skin.signature(this) != Skin.applied) {
+            group(row("motion", "Применить к YouTube", "Приложение перезапустится", null, this::restart));
+        }
         scroll = new ScrollView(this);
         scroll.addView(column);
         scroll.setBackground(new Style.Page(this, Style.get(this)));
@@ -107,6 +110,13 @@ public final class SettingsActivity extends Activity {
             one.animate().alpha(1f).translationY(0f).setStartDelay(25L * Math.min(i, 8)).setDuration(320L)
                     .setInterpolator(new DecelerateInterpolator(2f)).start();
         }
+    }
+
+    /** The look is read when the app starts, so starting it again is how it changes. */
+    private void restart() {
+        Intent start = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        startActivity(Intent.makeRestartActivityTask(start.getComponent()));
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     // ---------------------------------------------------------------- pages
@@ -143,7 +153,7 @@ public final class SettingsActivity extends Activity {
 
     private void design() {
         back("Стиль интерфейса");
-        section("Как выглядят панель и экраны мода");
+        section("Меняет весь YouTube после перезапуска");
         for (int i = 0; i < Style.NAMES.length; i++) {
             column.addView(preview(i), gap(-1, -2, 8));
         }
@@ -157,12 +167,13 @@ public final class SettingsActivity extends Activity {
             final int choice = i;
             rows[i] = option("contrast", Style.THEME_NAMES[i], null, Style.themeChoice(this) == i, () -> {
                 Style.put(this, "theme", choice);
+                Skin.theme(this);
                 recreate();
             });
         }
         group(rows);
         group(flag("contrast", "AMOLED", "Чистый чёрный вместо тёмно-серого", "amoled"));
-        note("Тема действует на экраны KitsuTube. Нижняя панель следует за темой самого YouTube.");
+        note("Тема действует на весь YouTube. Если в самом YouTube выбрана своя тема, поставьте там «Как на устройстве».");
 
         section("Готовые темы");
         group(preset("Классическая", "Красный акцент, обычный фон", 1, 0, 0),

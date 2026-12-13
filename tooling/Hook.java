@@ -39,6 +39,7 @@ import java.util.zip.ZipFile;
  * 1. MediaSession.setPlaybackState and setMetadata go through cat.kitsune.tube.Watch.
  * 2. The player's streaming model (VideoStreamingData in 21.35.448) tells Watch
  *    which video it is built for.
+ * 3. Typeface.create goes through cat.kitsune.tube.Skin, which puts the chosen font in.
  * Only the dex files that changed are written.
  */
 public final class Hook {
@@ -48,7 +49,9 @@ public final class Hook {
     private static final String MODEL = "Lakab;";
     private static final String RESPONSE = "Lbfjn;", DETAILS = "Lbfjr;";
 
-    private static int states, metadata, models;
+    private static final String TYPEFACE = "Landroid/graphics/Typeface;", SKIN = "Lcat/kitsune/tube/Skin;";
+
+    private static int states, metadata, models, fonts;
 
     public static void main(String[] args) throws Exception {
         File out = new File(args[1]);
@@ -67,7 +70,8 @@ public final class Hook {
         if (states == 0 || metadata == 0 || models == 0) {
             throw new IllegalStateException("hooks did not apply: " + states + ", " + metadata + ", " + models);
         }
-        System.out.println("hooks: playback state " + states + ", metadata " + metadata + ", model " + models);
+        System.out.println("hooks: playback state " + states + ", metadata " + metadata + ", model " + models
+                + ", font " + fonts);
     }
 
     /** The Watch method that stands in for this call, or null. */
@@ -79,6 +83,16 @@ public final class Hook {
         if (call.getName().equals("setPlaybackState")) return "state";
         if (call.getName().equals("setMetadata")) return "metadata";
         return null;
+    }
+
+    /** Typeface.create(...), which Skin has a static twin of with the same parameters. */
+    private static MethodReference font(Instruction instruction) {
+        if (instruction.getOpcode() != Opcode.INVOKE_STATIC
+                && instruction.getOpcode() != Opcode.INVOKE_STATIC_RANGE) return null;
+        MethodReference call = (MethodReference) ((ReferenceInstruction) instruction).getReference();
+        if (!call.getDefiningClass().equals(TYPEFACE) || !call.getName().equals("create")) return null;
+        String first = call.getParameterTypes().get(0).toString();
+        return first.equals(TYPEFACE) || first.equals("Ljava/lang/String;") ? call : null;
     }
 
     private static boolean isModel(Method method) {
@@ -94,7 +108,7 @@ public final class Hook {
                 if (isModel(method)) return true;
                 if (method.getImplementation() == null) continue;
                 for (Instruction instruction : method.getImplementation().getInstructions()) {
-                    if (standIn(instruction) != null) return true;
+                    if (standIn(instruction) != null || font(instruction) != null) return true;
                 }
             }
         }
@@ -124,6 +138,21 @@ public final class Hook {
             public Rewriter<Instruction> getInstructionRewriter(Rewriters rewriters) {
                 Rewriter<Instruction> usual = super.getInstructionRewriter(rewriters);
                 return instruction -> {
+                    MethodReference create = font(instruction);
+                    if (create != null) {
+                        fonts++;
+                        ImmutableMethodReference ours = new ImmutableMethodReference(SKIN, "create",
+                                create.getParameterTypes(), TYPEFACE);
+                        if (instruction instanceof Instruction35c) {
+                            Instruction35c c = (Instruction35c) instruction;
+                            return new ImmutableInstruction35c(Opcode.INVOKE_STATIC, c.getRegisterCount(),
+                                    c.getRegisterC(), c.getRegisterD(), c.getRegisterE(), c.getRegisterF(),
+                                    c.getRegisterG(), ours);
+                        }
+                        Instruction3rc r = (Instruction3rc) instruction;
+                        return new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, r.getStartRegister(),
+                                r.getRegisterCount(), ours);
+                    }
                     String name = standIn(instruction);
                     if (name == null) return usual.rewrite(instruction);
                     ImmutableMethodReference to = new ImmutableMethodReference(WATCH, name, Arrays.asList(SESSION,
