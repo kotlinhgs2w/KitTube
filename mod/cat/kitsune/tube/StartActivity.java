@@ -5,10 +5,8 @@ package cat.kitsune.tube;
 
 import android.app.Activity;
 import android.app.PendingIntent;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -91,26 +89,9 @@ public final class StartActivity extends Activity {
     /** Opens YouTube the way its own launcher icon did. */
     private void proceed() {
         startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(home())
+                .setClassName(this, "com.google.android.apps.youtube.app.watchwhile.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
         finish();
-    }
-
-    /** The launcher alias of the base patches that is switched on now. */
-    private ComponentName home() {
-        try {
-            ActivityInfo[] all = getPackageManager()
-                    .getPackageInfo(getPackageName(), PackageManager.GET_ACTIVITIES).activities;
-            for (ActivityInfo one : all) {
-                // only enabled components are listed
-                if (one.targetActivity != null && one.name.contains(".morphe_")) {
-                    return new ComponentName(getPackageName(), one.name);
-                }
-            }
-        } catch (PackageManager.NameNotFoundException never) {
-            throw new IllegalStateException(never);
-        }
-        return new ComponentName(getPackageName(), "com.google.android.apps.youtube.app.watchwhile.MainActivity");
     }
 
     private void install() {

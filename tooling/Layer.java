@@ -49,8 +49,10 @@ public final class Layer {
 
             TableBlock table = TableBlock.load(open(apk, "resources.arsc"));
             restyle(table, Files.readAllLines(new File(args[2]).toPath()));
-            int icon = icon(table);
             ResXmlElement application = manifest.getApplicationElement();
+            int icon = application.searchAttributeByResourceId(ICON).getData();
+            icon(table);
+            text(application, "label", LABEL, "KitsuTube");
             value(application, "icon", ICON, ValueType.REFERENCE, icon);
             value(application, "roundIcon", ROUND_ICON, ValueType.REFERENCE, icon);
             launcher(manifest, icon);
@@ -76,19 +78,18 @@ public final class Layer {
 
     /**
      * KitsuTube's icon in place of the drawables the launcher icon is made of.
-     * Returns the id of that icon.
      */
-    private static int icon(TableBlock table) {
-        String[][] layers = {{"drawable", "morphe_adaptive_background_black", "background"},
-                {"drawable", "morphe_adaptive_foreground_black", "foreground"},
-                {"drawable", "morphe_adaptive_monochrome_black", "foreground"}};
+    private static void icon(TableBlock table) {
+        String[][] layers = {
+                {"mipmap", "adaptiveproduct_youtube_2024_q4_background_color_108", "background"},
+                {"mipmap", "adaptiveproduct_youtube_2024_q4_foreground_color_108", "foreground"},
+                {"drawable", "ringo2_adaptive_monochrome_ic_youtube_launcher", "foreground"}};
         for (String[] layer : layers) {
             ResourceEntry resource = find(table, layer[0], layer[1]);
             for (Entry entry : resource) {
                 if (!entry.isNull()) entry.setValueAsString("res/kitsutube/" + layer[2] + ".png");
             }
         }
-        return find(table, "mipmap", "morphe_launcher_black").getResourceId();
     }
 
     private static ResourceEntry find(TableBlock table, String type, String name) {
@@ -207,7 +208,7 @@ public final class Layer {
         return activity;
     }
 
-    /** A "KitsuTube" row just above the row of the Morphe patches. */
+    /** A "KitsuTube" row just above the row the base patches add. */
     private static boolean addRow(ResXmlElement parent, String own) {
         int index = 0;
         Iterator<ResXmlElement> children = parent.getElements();

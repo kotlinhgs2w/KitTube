@@ -29,7 +29,7 @@ public final class SettingsActivity extends Activity {
 
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
             DOWNLOADS = 6, ABOUT = 7;
-    private static final String VERSION = "0.2.0";
+    private static final String VERSION = "0.3.0";
 
     private int where = HOME;
     private LinearLayout column;
@@ -112,7 +112,6 @@ public final class SettingsActivity extends Activity {
         section("Все разделы");
         group(go("palette", "Оформление", "Стиль интерфейса, тема, цвета и шрифт", LOOK),
                 go("download", "Скачивание", "Кнопка под видео и папка", DOWNLOADS),
-                row("play", "Реклама, Shorts и плеер", "Настройки патчей Morphe", null, this::openMorphe),
                 go("info", "О проекте", "Версия, исходники и участники", ABOUT));
     }
 
@@ -261,7 +260,7 @@ public final class SettingsActivity extends Activity {
         section("KitsuTube " + VERSION);
         group(web("link", "Исходный код", "github.com/siggmaez/KitsuTube · GPL-3.0",
                         "https://github.com/siggmaez/KitsuTube"),
-                web("info", "Morphe patches", "База: реклама, фон, SponsorBlock",
+                web("info", "Morphe patches", "Вход через MicroG и воспроизведение",
                         "https://github.com/MorpheApp/morphe-patches"),
                 web("download", "NewPipeExtractor", "Получение потоков, GPL-3.0",
                         "https://github.com/TeamNewPipe/NewPipeExtractor"),
@@ -530,11 +529,6 @@ public final class SettingsActivity extends Activity {
         view.setTextColor(colour);
         view.setTypeface(Style.font(this, bold));
         return view;
-    }
-
-    private void openMorphe() {
-        startActivity(new Intent().setClassName(getPackageName(), "com.google.android.gms.common.api.GoogleApiActivity")
-                .setData(Uri.parse("morphe_settings_intent")));
     }
 
     private void visit(String url) {
