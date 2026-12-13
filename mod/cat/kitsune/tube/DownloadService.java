@@ -7,18 +7,15 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
-import android.content.ContentValues;
 import android.content.Intent;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
-import android.net.Uri;
-import android.os.Environment;
 import android.os.IBinder;
-import android.provider.MediaStore;
 import android.util.Log;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -27,6 +24,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -58,14 +56,22 @@ public final class DownloadService extends Service {
         pending.incrementAndGet();
         String title = intent.getStringExtra("title"), video = intent.getStringExtra("video");
         String audio = intent.getStringExtra("audio"), container = intent.getStringExtra("container");
+        String type = intent.getStringExtra("mime"), comments = intent.getStringExtra("comments");
         work.execute(() -> {
-            String name = title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
-            if (name.length() > 80) name = name.substring(0, 80);
-            if (name.isEmpty()) name = "video";
+            String name = Files.name(title);
             File picture = new File(getCacheDir(), "kt-video"), sound = new File(getCacheDir(), "kt-audio");
             File joined = new File(getCacheDir(), "kt-joined");
             int done = 2000 + (int) (System.currentTimeMillis() % 100000);
             try {
+                if (comments != null) {
+                    notices.notify(1001, notice(name, "Собираю комментарии", -1));
+                    Class<?> entry = DownloadActivity.load(this).loadClass("cat.kitsune.extract.Extract");
+                    String all = (String) entry.getMethod("comments", String.class).invoke(null, comments);
+                    Files.publish(this, new ByteArrayInputStream(all.getBytes(StandardCharsets.UTF_8)),
+                            name + " · комментарии.txt", "text/plain");
+                    notices.notify(done, notice(name, "Комментарии в Загрузки/KitsuTube", -2));
+                    return;
+                }
                 if (video != null) fetch(video, picture, name + " · видео");
                 if (audio != null) fetch(audio, sound, name + " · звук");
                 File result = video != null ? picture : sound;
@@ -74,7 +80,10 @@ public final class DownloadService extends Service {
                     join(picture, sound, joined, container.equals("webm"));
                     result = joined;
                 }
-                publish(result, name + "." + container, mime(container, video == null));
+                try (InputStream in = new FileInputStream(result)) {
+                    Files.publish(this, in, name + "." + container,
+                            type != null ? type : mime(container, video == null));
+                }
                 notices.notify(done, notice(name, "Сохранено в Загрузки/KitsuTube", -2));
             } catch (Exception broken) {
                 Log.e("KitsuTube", "download", broken);
@@ -179,24 +188,5 @@ public final class DownloadService extends Service {
     private static String mime(String container, boolean audioOnly) {
         if (audioOnly) return "audio/mp4";
         return container.equals("webm") ? "video/webm" : "video/mp4";
-    }
-
-    private void publish(File file, String name, String mime) throws Exception {
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KitsuTube");
-        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-        try (InputStream in = new FileInputStream(file); OutputStream out = getContentResolver().openOutputStream(uri)) {
-            byte[] buffer = new byte[1 << 16];
-            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
-        } catch (Exception broken) {
-            getContentResolver().delete(uri, null, null);
-            throw broken;
-        }
-        values.clear();
-        values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        getContentResolver().update(uri, values, null, null);
     }
 }

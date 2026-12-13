@@ -40,6 +40,7 @@ public final class DownloadActivity extends Activity {
     private static final Pattern LINK = Pattern.compile("https?://\\S+");
     private static ClassLoader extractor;
     private AlertDialog dialog;
+    private String link;
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -50,12 +51,13 @@ public final class DownloadActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         String shared = getIntent().getStringExtra(Intent.EXTRA_TEXT);
-        Matcher link = shared == null ? null : LINK.matcher(shared);
-        if (link == null || !link.find()) {
+        Matcher found = shared == null ? null : LINK.matcher(shared);
+        if (found == null || !found.find()) {
             finish();
             return;
         }
-        String url = link.group();
+        String url = found.group();
+        link = url;
         LinearLayout wait = column();
         wait.addView(new ProgressBar(this));
         wait.addView(line("Получаю варианты качества…", 15));
@@ -81,7 +83,7 @@ public final class DownloadActivity extends Activity {
     }
 
     /** The extractor lives in its own loader, so its libraries never meet YouTube's classes. */
-    private static synchronized ClassLoader load(Context context) throws Exception {
+    static synchronized ClassLoader load(Context context) throws Exception {
         if (extractor != null) return extractor;
         File jar = new File(context.getCodeCacheDir(), "kitsutube-extractor.jar");
         if (jar.exists() && !jar.delete()) throw new IllegalStateException("cannot replace " + jar);
@@ -134,6 +136,22 @@ public final class DownloadActivity extends Activity {
                 column.addView(row("Только звук · M4A · " + aac.optInt("bitrate") + " кбит/с",
                         () -> start(title, null, aac.getString("url"), "m4a")));
             }
+            String cover = all.optString("thumbnail"), face = all.optString("avatar");
+            if (!cover.isEmpty()) {
+                column.addView(row("Обложка (JPG)", () -> file(title + " · обложка", cover, "jpg", "image/jpeg")));
+            }
+            if (!face.isEmpty()) {
+                column.addView(row("Аватар канала (JPG)",
+                        () -> file(title + " · канал", face, "jpg", "image/jpeg")));
+            }
+            JSONArray subtitles = all.optJSONArray("subtitles");
+            for (int i = 0; subtitles != null && i < subtitles.length(); i++) {
+                JSONObject one = subtitles.getJSONObject(i);
+                String language = one.getString("name");
+                column.addView(row("Субтитры: " + language + " (VTT)",
+                        () -> file(title + " · " + language, one.getString("url"), "vtt", "text/vtt")));
+            }
+            column.addView(row("Комментарии (TXT)", () -> comments(title)));
             ScrollView scroll = new ScrollView(this);
             scroll.addView(column);
             dialog.setOnDismissListener(null);
@@ -191,6 +209,22 @@ public final class DownloadActivity extends Activity {
                 .putExtra("title", title).putExtra("video", video)
                 .putExtra("audio", audio).putExtra("container", container));
         Toast.makeText(this, "Скачивание началось", Toast.LENGTH_SHORT).show();
+        dialog.dismiss();
+    }
+
+    /** A single file fetched as it is. */
+    private void file(String title, String url, String extension, String mime) {
+        startForegroundService(new Intent(this, DownloadService.class).putExtra("title", title)
+                .putExtra("audio", url).putExtra("container", extension).putExtra("mime", mime));
+        Toast.makeText(this, "Скачивание началось", Toast.LENGTH_SHORT).show();
+        dialog.dismiss();
+    }
+
+    /** The service does it: a thread of ours is frozen once the app is left. */
+    private void comments(String title) {
+        startForegroundService(new Intent(this, DownloadService.class)
+                .putExtra("title", title).putExtra("comments", link));
+        Toast.makeText(this, "Собираю комментарии…", Toast.LENGTH_SHORT).show();
         dialog.dismiss();
     }
 

@@ -187,6 +187,7 @@ public final class Layer {
 
         // android:Theme.DeviceDefault.DayNight and android:Theme.Translucent
         activity(app, "cat.kitsune.tube.SettingsActivity", 0x01030237);
+        activity(app, "cat.kitsune.tube.LockActivity", 0x01030237);
         ResXmlElement download = activity(app, "cat.kitsune.tube.DownloadActivity", 0x0103000f);
         ResXmlElement filter = download.newElement("intent-filter");
         text(filter.newElement("action"), "name", NAME, "android.intent.action.SEND");

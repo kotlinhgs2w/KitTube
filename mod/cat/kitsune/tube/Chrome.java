@@ -180,10 +180,44 @@ final class Chrome {
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
             if (!(child instanceof ViewGroup)) continue;
+            if (child.isClickable() && hidden((ViewGroup) child)) continue;
             ImageView icon = child.isClickable() ? icon((ViewGroup) child) : null;
             if (icon == null) tabs((ViewGroup) child, style);
             else mark((ViewGroup) child, icon, style);
         }
+    }
+
+    /** The tabs taken out of the bar, by the settings; true while this one is. */
+    private static final WeakHashMap<View, Boolean> gone = new WeakHashMap<>();
+
+    private static boolean hidden(ViewGroup tab) {
+        android.content.SharedPreferences own = Style.prefs(tab.getContext());
+        String name = label(tab);
+        boolean hide = name != null
+                && (name.equals("Shorts") && own.getBoolean("hide_shorts", false)
+                || (name.equals("Subscriptions") || name.equals("Подписки")) && own.getBoolean("hide_subs", false)
+                || (name.equals("Create") || name.equals("Создать")) && own.getBoolean("hide_create", false));
+        if (hide) {
+            gone.put(tab, true);
+            tab.setVisibility(View.GONE);
+        } else if (gone.remove(tab) != null) {
+            tab.setVisibility(View.VISIBLE);
+        }
+        return hide;
+    }
+
+    /** What a tab is called: its caption, or what it says to a screen reader. */
+    private static String label(View view) {
+        if (view instanceof TextView && ((TextView) view).length() > 0) return ((TextView) view).getText().toString();
+        if (view.getContentDescription() != null) return view.getContentDescription().toString();
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                String found = label(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private static ImageView icon(ViewGroup group) {

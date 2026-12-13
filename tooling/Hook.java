@@ -1,0 +1,154 @@
+import com.android.tools.smali.dexlib2.Opcode;
+import com.android.tools.smali.dexlib2.Opcodes;
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation;
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c;
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc;
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
+import com.android.tools.smali.dexlib2.iface.ClassDef;
+import com.android.tools.smali.dexlib2.iface.DexFile;
+import com.android.tools.smali.dexlib2.iface.Method;
+import com.android.tools.smali.dexlib2.iface.MethodImplementation;
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction;
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction;
+import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c;
+import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc;
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference;
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod;
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c;
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction3rc;
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference;
+import com.android.tools.smali.dexlib2.rewriter.DexRewriter;
+import com.android.tools.smali.dexlib2.rewriter.Rewriter;
+import com.android.tools.smali.dexlib2.rewriter.RewriterModule;
+import com.android.tools.smali.dexlib2.rewriter.Rewriters;
+import com.android.tools.smali.dexlib2.writer.io.FileDataStore;
+import com.android.tools.smali.dexlib2.writer.pool.DexPool;
+
+import java.io.File;
+import java.util.Arrays;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * KitsuTube's own changes to the code of an apk: it gets to hear what plays.
+ *
+ *     java -cp dexlib2... Hook.java in.apk outFolder
+ *
+ * 1. MediaSession.setPlaybackState and setMetadata go through cat.kitsune.tube.Watch.
+ * 2. The player's streaming model (VideoStreamingData in 21.35.448) tells Watch
+ *    which video it is built for.
+ * Only the dex files that changed are written.
+ */
+public final class Hook {
+
+    private static final String WATCH = "Lcat/kitsune/tube/Watch;";
+    private static final String SESSION = "Landroid/media/session/MediaSession;";
+    private static final String MODEL = "Lakab;";
+    private static final String RESPONSE = "Lbfjn;", DETAILS = "Lbfjr;";
+
+    private static int states, metadata, models;
+
+    public static void main(String[] args) throws Exception {
+        File out = new File(args[1]);
+        try (ZipFile apk = new ZipFile(args[0])) {
+            for (Enumeration<? extends ZipEntry> all = apk.entries(); all.hasMoreElements();) {
+                ZipEntry entry = all.nextElement();
+                if (!entry.getName().matches("classes\\d*\\.dex")) continue;
+                DexBackedDexFile dex = new DexBackedDexFile(Opcodes.getDefault(),
+                        apk.getInputStream(entry).readAllBytes());
+                if (!touches(dex)) continue;
+                DexFile changed = rewriter().getDexFileRewriter().rewrite(dex);
+                DexPool.writeTo(new FileDataStore(new File(out, entry.getName())), changed);
+                System.out.println(entry.getName() + " rewritten");
+            }
+        }
+        if (states == 0 || metadata == 0 || models == 0) {
+            throw new IllegalStateException("hooks did not apply: " + states + ", " + metadata + ", " + models);
+        }
+        System.out.println("hooks: playback state " + states + ", metadata " + metadata + ", model " + models);
+    }
+
+    /** The Watch method that stands in for this call, or null. */
+    private static String standIn(Instruction instruction) {
+        if (instruction.getOpcode() != Opcode.INVOKE_VIRTUAL
+                && instruction.getOpcode() != Opcode.INVOKE_VIRTUAL_RANGE) return null;
+        MethodReference call = (MethodReference) ((ReferenceInstruction) instruction).getReference();
+        if (!call.getDefiningClass().equals(SESSION)) return null;
+        if (call.getName().equals("setPlaybackState")) return "state";
+        if (call.getName().equals("setMetadata")) return "metadata";
+        return null;
+    }
+
+    private static boolean isModel(Method method) {
+        if (!method.getDefiningClass().equals(MODEL) || !method.getName().equals("<init>")) return false;
+        List<? extends CharSequence> takes = method.getParameterTypes();
+        if (takes.size() == 1) return takes.get(0).toString().equals(RESPONSE);
+        return takes.size() == 2 && takes.get(1).toString().equals(DETAILS);
+    }
+
+    private static boolean touches(DexBackedDexFile dex) {
+        for (ClassDef type : dex.getClasses()) {
+            for (Method method : type.getMethods()) {
+                if (isModel(method)) return true;
+                if (method.getImplementation() == null) continue;
+                for (Instruction instruction : method.getImplementation().getInstructions()) {
+                    if (standIn(instruction) != null) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Method announce(Method method) {
+        MethodImplementation body = method.getImplementation();
+        boolean whole = method.getParameterTypes().size() == 1;
+        // the last register holds the last parameter: the response, or the details
+        int register = body.getRegisterCount() - 1;
+        ImmutableMethodReference to = new ImmutableMethodReference(WATCH, whole ? "response" : "video",
+                Arrays.asList("Ljava/lang/Object;"), "V");
+        MutableMethodImplementation changed = new MutableMethodImplementation(body);
+        changed.addInstruction(0, register < 16
+                ? new BuilderInstruction35c(Opcode.INVOKE_STATIC, 1, register, 0, 0, 0, 0, to)
+                : new BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE, register, 1, to));
+        models++;
+        return new ImmutableMethod(method.getDefiningClass(), method.getName(), method.getParameters(),
+                method.getReturnType(), method.getAccessFlags(), method.getAnnotations(),
+                method.getHiddenApiRestrictions(), changed);
+    }
+
+    private static DexRewriter rewriter() {
+        return new DexRewriter(new RewriterModule() {
+            @Override
+            public Rewriter<Instruction> getInstructionRewriter(Rewriters rewriters) {
+                Rewriter<Instruction> usual = super.getInstructionRewriter(rewriters);
+                return instruction -> {
+                    String name = standIn(instruction);
+                    if (name == null) return usual.rewrite(instruction);
+                    ImmutableMethodReference to = new ImmutableMethodReference(WATCH, name, Arrays.asList(SESSION,
+                            name.equals("state") ? "Landroid/media/session/PlaybackState;"
+                                    : "Landroid/media/MediaMetadata;"), "V");
+                    if (name.equals("state")) states++;
+                    else metadata++;
+                    // the same registers in the same order: the session simply becomes an argument
+                    if (instruction instanceof Instruction35c) {
+                        Instruction35c c = (Instruction35c) instruction;
+                        return new ImmutableInstruction35c(Opcode.INVOKE_STATIC, c.getRegisterCount(),
+                                c.getRegisterC(), c.getRegisterD(), c.getRegisterE(), c.getRegisterF(),
+                                c.getRegisterG(), to);
+                    }
+                    Instruction3rc r = (Instruction3rc) instruction;
+                    return new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, r.getStartRegister(),
+                            r.getRegisterCount(), to);
+                };
+            }
+
+            @Override
+            public Rewriter<Method> getMethodRewriter(Rewriters rewriters) {
+                Rewriter<Method> usual = super.getMethodRewriter(rewriters);
+                return method -> isModel(method) ? announce(usual.rewrite(method)) : usual.rewrite(method);
+            }
+        });
+    }
+}

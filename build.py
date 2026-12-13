@@ -43,6 +43,7 @@ PATCHES = ["GmsCore support", "Spoof video streams", "Downloads"]
 
 GH = "https://github.com/"
 MAVEN = "https://repo1.maven.org/maven2/"
+GOOGLE = "https://dl.google.com/dl/android/maven2/com/android/tools/smali/"
 DOWNLOADS = {
     "morphe-cli.jar": (GH + "MorpheApp/morphe-cli/releases/download/v2.7.0/morphe-desktop-2.7.0-all.jar",
                        "7d6a28a58bd772f80646f6c4aa3bf5fae7836ded0702705750a5bd5d6144b583"),
@@ -50,6 +51,14 @@ DOWNLOADS = {
                     "e9add83341dca919f32dc565a52aadbec3abd55cea47745bdc0f7e84a49a0412"),
     "microg.apk": (GH + "MorpheApp/MicroG-RE/releases/download/7.6.1/microg-7.6.1-icon-arm64-v8a.apk",
                    "eb92ceef0ce29d448e85bbb05fdf2e92a3a1aa4dbedde00ce809fb85b0349137"),
+    "dexlib2.jar": (GOOGLE + "smali-dexlib2/3.0.9/smali-dexlib2-3.0.9.jar",
+                    "8b547506f62f91d74b70f4beb4989b99e1ff61fc50b2525e9796ca35f0a351dc"),
+    "smali-util.jar": (GOOGLE + "smali-util/3.0.9/smali-util-3.0.9.jar",
+                       "4673762894ba4156081fc5c642f74d6e78aef8b1a9c7702d691e3171d8cc1153"),
+    "guava.jar": (MAVEN + "com/google/guava/guava/31.1-android/guava-31.1-android.jar",
+                  "32ac2ed709d96d278b5d2e3e5cea178fa4939939c525fb647532f013308db309"),
+    "failureaccess.jar": (MAVEN + "com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar",
+                          "a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26"),
     "extractor.jar": ("https://jitpack.io/com/github/TeamNewPipe/NewPipeExtractor/v0.27.1/"
                       "NewPipeExtractor-v0.27.1.jar", None),
     "nanojson.jar": ("https://jitpack.io/com/github/TeamNewPipe/nanojson/"
@@ -247,6 +256,23 @@ def extractor_jar(sdk):
 
 # ------------------------------------------------------------------ assembly
 
+HOOK_LIBS = ["dexlib2.jar", "smali-util.jar", "guava.jar", "failureaccess.jar"]
+
+
+def hooks(base_path):
+    """KitsuTube's own changes to the patched code (tooling/Hook.java): the dex files that differ."""
+    out = os.path.join(WORK, "hooks")
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+    libs = os.pathsep.join(tool(name) for name in HOOK_LIBS)
+    say(run("java", "-Xmx6g", "-cp", libs, os.path.join(ROOT, "tooling", "Hook.java"), base_path, out).strip())
+    changed = {}
+    for name in os.listdir(out):
+        with open(os.path.join(out, name), "rb") as handle:
+            changed[name] = handle.read()
+    return changed
+
+
 def resource_files(aapt2, path):
     """xml resource name -> the file it is stored as."""
     files, current = {}, None
@@ -286,6 +312,7 @@ def layer(sdk, base_path):
     with zipfile.ZipFile(base_path) as base:
         dex = [n for n in base.namelist() if re.fullmatch(r"classes\d*\.dex", n)]
     number = 1 + max(int(n[7:-4] or 1) for n in dex)
+    changed.update(hooks(base_path))
     changed["classes%d.dex" % number] = mod_dex(sdk)
     changed["assets/kitsutube/extractor.jar"] = extractor_jar(sdk)
     for name, source in (("assets/kitsutube/microg.apk", tool("microg.apk")),

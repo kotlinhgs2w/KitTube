@@ -28,8 +28,9 @@ import android.widget.Toast;
 public final class SettingsActivity extends Activity {
 
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
-            DOWNLOADS = 6, ABOUT = 7;
-    private static final String VERSION = "0.3.0";
+            DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13;
+    private static final int PICK_BACKUP = 1;
+    private static final String VERSION = "0.4.0";
 
     private int where = HOME;
     private LinearLayout column;
@@ -80,6 +81,12 @@ public final class SettingsActivity extends Activity {
             case FONT: font(); break;
             case DOWNLOADS: downloads(); break;
             case ABOUT: about(); break;
+            case PLAYER: player(); break;
+            case PRIVACY: privacy(); break;
+            case FUN: fun(); break;
+            case STATS: stats(); break;
+            case SERVICE: service(); break;
+            case TOGETHER: together(); break;
             default: home();
         }
         scroll = new ScrollView(this);
@@ -112,6 +119,12 @@ public final class SettingsActivity extends Activity {
         section("Все разделы");
         group(go("palette", "Оформление", "Стиль интерфейса, тема, цвета и шрифт", LOOK),
                 go("download", "Скачивание", "Кнопка под видео и папка", DOWNLOADS),
+                go("group", "Смотреть вместе", "До четырёх человек, по коду комнаты", TOGETHER),
+                go("play", "Плеер и лента", "Рекламные вставки, вкладки", PLAYER),
+                go("lock", "Приватность", "Код на вход, чистые ссылки", PRIVACY),
+                go("star", "Фишки и комфорт", "Кот, защита экрана, точки", FUN),
+                go("motion", "Итоги недели", "Сколько смотрели и пропустили", STATS),
+                go("folder", "Служебное", "Бэкап, обновления, диагностика", SERVICE),
                 go("info", "О проекте", "Версия, исходники и участники", ABOUT));
     }
 
@@ -270,6 +283,285 @@ public final class SettingsActivity extends Activity {
                         "https://github.com/google/material-design-icons"));
     }
 
+    private void player() {
+        back("Плеер и лента");
+        section("Рекламные вставки в видео");
+        group(flag("play", "Пропускать вставки", "Спонсоры и самореклама по базе SponsorBlock", "sponsor"));
+        note("При включении приложение спрашивает у sponsor.ajay.app вставки для видео: уходят только 4 знака "
+                + "хеша его номера. Реклама самого YouTube этим не убирается.");
+        section("Нижняя панель");
+        group(flag("tune", "Убрать Shorts", null, "hide_shorts"),
+                flag("tune", "Убрать «Подписки»", null, "hide_subs"),
+                flag("tune", "Убрать «Создать»", null, "hide_create"));
+    }
+
+    private void together() {
+        back("Смотреть вместе");
+        Runnable again = () -> {
+            if (where == TOGETHER && !isFinishing()) show(false);
+        };
+        if (Together.code == null) {
+            section("Комната на двоих, троих или четверых");
+            group(row("play", "Создать комнату", "Вы ведущий: остальные смотрят то же, что и вы", null,
+                            () -> Together.host(this, again)),
+                    row("link", "Войти по коду", null, null,
+                            () -> ask("Код комнаты", "", typed -> Together.join(this, typed, again))));
+        } else {
+            section(Together.hosting() ? "Вы ведущий" : "Вы гость");
+            group(row("group", "Код: " + Together.code, Together.status + " · нажмите, чтобы скопировать", null,
+                            () -> copy(Together.code)),
+                    row("check", "Обновить", null, null, again),
+                    row("back", Together.hosting() ? "Закрыть комнату" : "Выйти", null, null,
+                            () -> Together.leave(again)));
+        }
+        note("Серверу KitsuTube уходят номер видео, место и пауза — без имён и аккаунтов. "
+                + "Свернутое приложение видео не играет, поэтому держите его открытым.");
+    }
+
+    private interface Typed {
+        void take(String words);
+    }
+
+    private void ask(String title, String hint, Typed then) {
+        android.widget.EditText box = new android.widget.EditText(this);
+        box.setHint(hint);
+        box.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        new android.app.AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setPositiveButton("Готово", (d, w) -> then.take(box.getText().toString()))
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    private void copy(String words) {
+        getSystemService(android.content.ClipboardManager.class)
+                .setPrimaryClip(android.content.ClipData.newPlainText("KitsuTube", words));
+        Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show();
+    }
+
+    /** The mod's switches, without the lock code. */
+    private org.json.JSONObject switches() throws org.json.JSONException {
+        org.json.JSONObject all = new org.json.JSONObject();
+        for (java.util.Map.Entry<String, ?> one : Style.prefs(this).getAll().entrySet()) {
+            if (!one.getKey().equals("pin")) all.put(one.getKey(), one.getValue());
+        }
+        return all;
+    }
+
+    private void apply(org.json.JSONObject all) throws org.json.JSONException {
+        SharedPreferences.Editor edit = Style.prefs(this).edit();
+        java.util.Iterator<String> keys = all.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            Object value = all.get(key);
+            if (key.equals("pin")) continue;
+            if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+            else if (value instanceof Integer) edit.putInt(key, (Integer) value);
+        }
+        edit.apply();
+        Toast.makeText(this, "Настройки восстановлены", Toast.LENGTH_SHORT).show();
+        recreate();
+    }
+
+    private void send() {
+        new Thread(() -> {
+            try {
+                String code = Cloud.call("POST", "/settings", switches(), null).getString("code");
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this).setTitle("Код: " + code)
+                        .setMessage("Введите его на другом телефоне в течение 7 дней.")
+                        .setPositiveButton("Скопировать", (d, w) -> copy(code))
+                        .setNegativeButton("Закрыть", null).show());
+            } catch (Exception failed) {
+                runOnUiThread(() -> Toast.makeText(this, "Не отправилось", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void receive(String typed) {
+        String code = typed.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!code.matches("[A-Z2-9]{8}")) {
+            Toast.makeText(this, "В коде 8 знаков", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new Thread(() -> {
+            try {
+                org.json.JSONObject all = Cloud.call("GET", "/settings/" + code, null, null);
+                runOnUiThread(() -> {
+                    try {
+                        apply(all);
+                    } catch (org.json.JSONException broken) {
+                        Toast.makeText(this, "Не разобрать ответ", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> Toast.makeText(this, "Такого кода нет", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void privacy() {
+        back("Приватность");
+        section("Вход");
+        boolean set = Extras.hasPin(this);
+        group(row("lock", set ? "Сменить код" : "Поставить код", "Спрашивается при каждом входе в приложение",
+                        null, this::askPin),
+                row("check", "Убрать код", set ? "Сейчас включён" : "Сейчас выключен", null, () -> {
+                    Extras.setPin(this, null);
+                    Extras.locked = false;
+                    show(false);
+                }));
+        section("Ссылки");
+        group(flag("link", "Чистые ссылки", "Из копируемых ссылок убираются метки слежки", "cleanlinks"));
+    }
+
+    private void askPin() {
+        android.widget.EditText code = new android.widget.EditText(this);
+        code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        new android.app.AlertDialog.Builder(this).setTitle("Новый код: от 4 до 8 цифр").setView(code)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    String typed = code.getText().toString();
+                    if (typed.length() < 4 || typed.length() > 8) {
+                        Toast.makeText(this, "Нужно от 4 до 8 цифр", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Extras.setPin(this, typed);
+                    Extras.locked = false;
+                    show(false);
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    private void fun() {
+        back("Фишки и комфорт");
+        section("Развлечения");
+        group(flag("star", "Кот", "Гуляет над нижней панелью", "cat"));
+        section("Комфорт");
+        group(flag("contrast", "Защита от выгорания", "Раз в минуту сдвигает картинку на пару точек", "burn"),
+                flag("motion", "Точки против укачивания", "Неподвижные точки по краям экрана", "dots_motion"));
+        note("Включится после возврата на экран YouTube.");
+    }
+
+    private void stats() {
+        back("Итоги недели");
+        int seconds = 0, videos = 0, skipped = 0;
+        for (int i = 0; i < 7; i++) {
+            seconds += Extras.total(this, "seconds_", i);
+            videos += Extras.total(this, "videos_", i);
+            skipped += Extras.total(this, "skipped_", i);
+        }
+        section("За 7 дней");
+        group(row("motion", time(seconds), "в приложении", null, null),
+                row("play", String.valueOf(videos), "видео запущено", null, null),
+                row("check", time(skipped), "рекламных вставок пропущено", null, null));
+        section("По дням");
+        View[] days = new View[7];
+        for (int i = 0; i < 7; i++) {
+            String when = i == 0 ? "Сегодня" : i == 1 ? "Вчера" : i + " дн. назад";
+            days[i] = row("info", when, time(Extras.total(this, "seconds_", i)) + " · видео: "
+                    + Extras.total(this, "videos_", i), null, null);
+        }
+        group(days);
+        note("Считается только на этом телефоне и никуда не отправляется.");
+    }
+
+    private static String time(int seconds) {
+        if (seconds < 60) return seconds + " сек";
+        if (seconds < 3600) return seconds / 60 + " мин";
+        return seconds / 3600 + " ч " + seconds / 60 % 60 + " мин";
+    }
+
+    private void service() {
+        back("Служебное");
+        section("Настройки");
+        group(row("folder", "Сохранить настройки", "Файл в Загрузки/KitsuTube, код в него не попадает",
+                        null, this::backup),
+                row("download", "Восстановить из файла", null, null, () -> startActivityForResult(
+                        new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("*/*"), PICK_BACKUP)));
+        section("Перенос на другой телефон");
+        group(row("link", "Отправить по коду", "Настройки без кода входа, хранятся 7 дней", null, this::send),
+                row("download", "Получить по коду", null, null, () -> ask("Код настроек", "", this::receive)));
+        section("Обновления");
+        group(row("info", "Проверить обновления", "Релизы на GitHub", null, this::update));
+        section("Диагностика");
+        String report = diagnostics();
+        group(row("tune", "Скопировать отчёт", report, null, () -> {
+            getSystemService(android.content.ClipboardManager.class)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("KitsuTube", report));
+            Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show();
+        }));
+    }
+
+    private String diagnostics() {
+        String microg = "нет";
+        try {
+            microg = getPackageManager().getPackageInfo("app.revanced.android.gms", 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException missing) {
+            // said as it is
+        }
+        return "KitsuTube " + VERSION + " · YouTube 21.35.448\nAndroid " + android.os.Build.VERSION.RELEASE
+                + " · " + android.os.Build.MODEL + " · " + android.os.Build.SUPPORTED_ABIS[0]
+                + "\nMicroG: " + microg + "\n" + Watch.report();
+    }
+
+    private void backup() {
+        try {
+            Files.publish(this, new java.io.ByteArrayInputStream(switches().toString(1)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)), "kitsutube-settings.json",
+                    "application/json");
+            Toast.makeText(this, "Сохранено в Загрузки/KitsuTube", Toast.LENGTH_SHORT).show();
+        } catch (Exception broken) {
+            Toast.makeText(this, "Не сохранилось: " + broken.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request != PICK_BACKUP || result != RESULT_OK || data == null) return;
+        try (java.io.InputStream in = getContentResolver().openInputStream(data.getData())) {
+            byte[] bytes = new byte[1 << 16];
+            int length = 0;
+            for (int n; length < bytes.length && (n = in.read(bytes, length, bytes.length - length)) > 0; ) {
+                length += n;
+            }
+            apply(new org.json.JSONObject(
+                    new String(bytes, 0, length, java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Exception broken) {
+            Toast.makeText(this, "Это не файл настроек KitsuTube", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void update() {
+        Toast.makeText(this, "Проверяю…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String latest = null, words;
+            try {
+                java.net.HttpURLConnection link = (java.net.HttpURLConnection) new java.net.URL(
+                        "https://api.github.com/repos/siggmaez/KitsuTube/releases/latest").openConnection();
+                link.setRequestProperty("User-Agent", "KitsuTube");
+                link.setConnectTimeout(10000);
+                link.setReadTimeout(10000);
+                int code = link.getResponseCode();
+                if (code == 200) {
+                    try (java.util.Scanner in = new java.util.Scanner(link.getInputStream(), "UTF-8")) {
+                        latest = new org.json.JSONObject(in.useDelimiter("\\A").next()).getString("tag_name");
+                    }
+                }
+                words = code == 404 ? "Релизов пока нет" : latest == null ? "GitHub ответил " + code
+                        : latest.endsWith(VERSION) ? "У вас последняя версия" : "Вышла версия " + latest;
+            } catch (Exception offline) {
+                words = "Не получилось проверить";
+            }
+            String say = words;
+            boolean newer = latest != null && !latest.endsWith(VERSION);
+            runOnUiThread(() -> {
+                Toast.makeText(this, say, Toast.LENGTH_LONG).show();
+                if (newer) visit("https://github.com/siggmaez/KitsuTube/releases/latest");
+            });
+        }).start();
+    }
+
     // ---------------------------------------------------------------- pieces
 
     /** A style shown as itself: its page, a plate of its own and its mark. */
@@ -401,7 +693,8 @@ public final class SettingsActivity extends Activity {
 
     /** A switch over one of the mod's own yes-or-no settings. */
     private View flag(String icon, String name, String note, String key) {
-        boolean fallback = !key.equals("amoled");
+        // the looks are on unless switched off; everything added to them waits to be asked
+        boolean fallback = key.equals("pill") || key.equals("motion") || key.equals("cleanlinks");
         return toggle(icon, name, note, Style.prefs(this).getBoolean(key, fallback), on -> {
             Style.prefs(this).edit().putBoolean(key, on).apply();
             if (key.equals("amoled")) column.postDelayed(() -> show(false), 240);

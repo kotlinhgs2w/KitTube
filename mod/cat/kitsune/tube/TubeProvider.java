@@ -3,7 +3,6 @@
  */
 package cat.kitsune.tube;
 
-import android.app.Activity;
 import android.app.Application;
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -11,7 +10,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.Bundle;
 
 /** Answers nothing: it is only how the mod gets to run at start-up. */
 public final class TubeProvider extends ContentProvider {
@@ -20,18 +18,8 @@ public final class TubeProvider extends ContentProvider {
     public boolean onCreate() {
         Context context = getContext();
         sendDownloadsHere(context);
-        Application app = (Application) context.getApplicationContext();
-        app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
-            @Override public void onActivityResumed(Activity activity) {
-                if (!activity.getClass().getName().startsWith("cat.kitsune.")) Chrome.attach(activity);
-            }
-            @Override public void onActivityCreated(Activity a, Bundle b) {}
-            @Override public void onActivityStarted(Activity a) {}
-            @Override public void onActivityPaused(Activity a) {}
-            @Override public void onActivityStopped(Activity a) {}
-            @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
-            @Override public void onActivityDestroyed(Activity a) {}
-        });
+        Watch.context = context.getApplicationContext();
+        Extras.install((Application) context.getApplicationContext());
         return true;
     }
 
