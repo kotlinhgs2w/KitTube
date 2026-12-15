@@ -92,15 +92,33 @@ async function same(a, b) {
   return crypto.subtle.timingSafeEqual(one, two);
 }
 
+/** Hashes of Google accounts as the phone sends them: up to five, 64 hex digits each. */
+function hashes(value) {
+  const list = Array.isArray(value.h) ? value.h : [];
+  return list.length >= 1 && list.length <= 5 && list.every((h) => /^[0-9a-f]{64}$/.test(h)) ? list : null;
+}
+
 async function admin(request, env, url) {
   if (request.method !== "POST") return no(405, "post");
+  const what = url.pathname.slice("/admin/api/".length);
+  if (what === "me") {
+    // may this phone show the panel at all? (the key is still asked for everything else)
+    const value = (await body(request)) || {};
+    const mine = hashes(value);
+    if (!mine) return no(400, "h");
+    await new Promise((done) => setTimeout(done, 300));
+    const db = env.DB;
+    const total = (await db.prepare("SELECT COUNT(*) AS n FROM admins").first()).n;
+    const marks = mine.map(() => "?").join(",");
+    const found = (await db.prepare(`SELECT COUNT(*) AS n FROM admins WHERE hash IN (${marks})`).bind(...mine).first()).n;
+    return json({ open: total === 0, admin: found > 0 });
+  }
   const given = request.headers.get("x-admin") || "";
   if (!env.ADMIN_KEY || !(await same(given, env.ADMIN_KEY))) {
     await new Promise((done) => setTimeout(done, 800)); // a wrong guess costs time
     return no(401, "неверный ключ");
   }
   const db = env.DB;
-  const what = url.pathname.slice("/admin/api/".length);
   const value = (await body(request)) || {};
 
   if (what === "list") {
@@ -111,6 +129,18 @@ async function admin(request, env, url) {
       if (row.name) await db.prepare("UPDATE badges SET name = ? WHERE handle = ?").bind(row.name, row.handle).run();
     }
     return json({ badges: rows });
+  }
+  if (what === "bind" || what === "unbind") {
+    const mine = hashes(value);
+    if (!mine) return no(400, "h");
+    if (what === "unbind") {
+      for (const h of mine) await db.prepare("DELETE FROM admins WHERE hash = ?").bind(h).run();
+      return json({});
+    }
+    const total = (await db.prepare("SELECT COUNT(*) AS n FROM admins").first()).n;
+    if (total + mine.length > 5) return no(503, "слишком много аккаунтов");
+    for (const h of mine) await db.prepare("INSERT OR IGNORE INTO admins (hash, added) VALUES (?, ?)").bind(h, Date.now()).run();
+    return json({});
   }
   if (what === "grant") {
     const handle = handleOf(value.handle);

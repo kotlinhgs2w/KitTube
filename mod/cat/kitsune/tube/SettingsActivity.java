@@ -62,7 +62,20 @@ public final class SettingsActivity extends Activity {
         else open(where >= DESIGN && where <= FONT ? LOOK : HOME);
     }
 
+    @Override
+    protected void onStop() {
+        adminKey = null;
+        super.onStop();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (where == ADMIN && scroll != null) show(false);
+    }
+
     private void open(int page) {
+        if (page != ADMIN) adminKey = null;
         where = page;
         scroll = null;
         show(Style.prefs(this).getBoolean("motion", true));
@@ -287,8 +300,17 @@ public final class SettingsActivity extends Activity {
 
     private void about() {
         back("О проекте");
-        section("Создатель");
-        group(row("lock", "Админ-панель", "Выдача значков по юзернейму канала", null, () -> open(ADMIN)));
+        if (mayAdmin == null) {
+            mayAdmin = false;
+            askWho(false, (open, mine) -> {
+                mayAdmin = open || mine;
+                bound = mine;
+                if (where == ABOUT && mayAdmin) show(false);
+            });
+        } else if (mayAdmin) {
+            section("Создатель");
+            group(row("lock", "Админ-панель", "Выдача значков по юзернейму канала", null, () -> open(ADMIN)));
+        }
         section("KitsuTube " + VERSION);
         group(web("link", "Исходный код", "github.com/siggmaez/KitsuTube · GPL-3.0",
                         "https://github.com/siggmaez/KitsuTube"),
@@ -320,6 +342,9 @@ public final class SettingsActivity extends Activity {
         void got(org.json.JSONObject answer, String error);
     }
 
+    private String adminKey; // only in memory: asked for again each time the panel is opened
+    private Boolean mayAdmin; // may this phone's Google account see the panel (null: not known yet)
+    private boolean bound;
     private String target = "";
     private int adminKind = 1;
     private org.json.JSONArray given;
@@ -352,12 +377,59 @@ public final class SettingsActivity extends Activity {
                 .setNegativeButton("Отмена", null).show();
     }
 
+    private interface Who {
+        void got(boolean open, boolean mine);
+    }
+
+    /** SHA-256 of the Google accounts on this phone (the server never sees an address). */
+    private String[] accounts() {
+        try {
+            android.accounts.Account[] all = android.accounts.AccountManager.get(this).getAccountsByType("com.google");
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (int i = 0; i < all.length && out.size() < 5; i++) {
+                byte[] sum = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(all[i].name.trim().toLowerCase(java.util.Locale.ROOT)
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                StringBuilder hex = new StringBuilder();
+                for (byte b : sum) hex.append(String.format("%02x", b));
+                out.add(hex.toString());
+            }
+            return out.toArray(new String[0]);
+        } catch (Exception none) {
+            return new String[0];
+        }
+    }
+
+    /** Asks the server whether the panel is open to anyone yet and whether this phone's account is the one. */
+    private void askWho(boolean force, Who then) {
+        String[] mine = accounts();
+        if (mine.length == 0) {
+            then.got(false, false);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                org.json.JSONObject answer = Cloud.call("POST", "/admin/api/me",
+                        new org.json.JSONObject().put("h", new org.json.JSONArray(java.util.Arrays.asList(mine))), null);
+                boolean open = answer.optBoolean("open"), admin = answer.optBoolean("admin");
+                runOnUiThread(() -> then.got(open, admin));
+            } catch (Exception offline) {
+                runOnUiThread(() -> then.got(false, false));
+            }
+        }).start();
+    }
+
     private void admin() {
         back("Админ-панель");
-        String key = Style.prefs(this).getString("admin_key", null);
+        Style.prefs(this).edit().remove("admin_key").apply();
+        if (!Boolean.TRUE.equals(mayAdmin)) {
+            note("Эта панель открыта только аккаунту создателя.");
+            return;
+        }
+        String key = adminKey;
         if (key == null) {
-            note("Только для создателя KitsuTube. Ключ остаётся на этом телефоне и никуда, кроме сервера "
-                    + "KitsuTube, не отправляется.");
+            note("Только для создателя KitsuTube. Ключ спрашивается при каждом входе, нигде не сохраняется "
+                    + "и уходит только на сервер KitsuTube.");
             group(row("lock", "Ввести ключ", "Ключ администратора", null,
                     () -> typed("Ключ администратора", "ключ", true, words -> {
                         String typed = words.trim();
@@ -367,13 +439,40 @@ public final class SettingsActivity extends Activity {
                                 Toast.makeText(this, error, Toast.LENGTH_LONG).show();
                                 return;
                             }
-                            Style.prefs(this).edit().putString("admin_key", typed).apply();
+                            adminKey = typed;
                             given = answer.optJSONArray("badges");
                             show(false);
                         });
                     })));
             return;
         }
+        section("Аккаунт");
+        group(row("lock", bound ? "Отвязать этот аккаунт" : "Привязать этот аккаунт",
+                bound ? "Панель перестанет показываться с него"
+                        : "Пока ни один не привязан, панель видна всем с ключом",
+                null, () -> {
+                    String[] mine = accounts();
+                    if (mine.length == 0) {
+                        Toast.makeText(this, "На телефоне нет аккаунта Google", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    try {
+                        org.json.JSONObject body = new org.json.JSONObject()
+                                .put("h", new org.json.JSONArray(java.util.Arrays.asList(mine)));
+                        adminCall(bound ? "unbind" : "bind", body, key, (answer, error) -> {
+                            if (error != null) {
+                                Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                                if (error.equals("Неверный ключ")) leave();
+                                return;
+                            }
+                            bound = !bound;
+                            Toast.makeText(this, bound ? "Аккаунт привязан" : "Аккаунт отвязан", Toast.LENGTH_SHORT).show();
+                            show(false);
+                        });
+                    } catch (org.json.JSONException impossible) {
+                        throw new IllegalStateException(impossible);
+                    }
+                }));
         section("Выдать значок");
         group(row("group", "Канал", target.isEmpty() ? "Юзернейм или ссылка на канал" : "@" + target.replaceFirst("^@", ""),
                 null, () -> typed("Канал", "@юзернейм или ссылка", false, words -> {
@@ -462,11 +561,11 @@ public final class SettingsActivity extends Activity {
             group(all);
         }
         note("Список значков телефоны берут раз в полчаса, поэтому новый значок появляется не сразу.");
-        group(row("lock", "Выйти из панели", "Ключ будет забыт на этом телефоне", null, this::leave));
+        group(row("lock", "Выйти из панели", "Ключ придётся ввести заново", null, this::leave));
     }
 
     private void leave() {
-        Style.prefs(this).edit().remove("admin_key").apply();
+        adminKey = null;
         given = null;
         show(false);
     }
