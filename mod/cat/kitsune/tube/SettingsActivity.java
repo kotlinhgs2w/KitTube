@@ -29,9 +29,9 @@ public final class SettingsActivity extends Activity {
 
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
             DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13,
-            AMBIENT = 14;
+            AMBIENT = 14, BADGES = 15;
     private static final int PICK_BACKUP = 1;
-    private static final String VERSION = "0.7.0";
+    private static final String VERSION = "0.8.0";
 
     private int where = HOME;
     private LinearLayout column;
@@ -89,6 +89,7 @@ public final class SettingsActivity extends Activity {
             case SERVICE: service(); break;
             case TOGETHER: together(); break;
             case AMBIENT: ambient(); break;
+            case BADGES: badges(); break;
             default: home();
         }
         if (where >= LOOK && where <= FONT && Skin.signature(this) != Skin.applied) {
@@ -134,6 +135,7 @@ public final class SettingsActivity extends Activity {
                 go("group", "Смотреть вместе", "До четырёх человек, по коду комнаты", TOGETHER),
                 go("play", "Плеер и лента", "Рекламные вставки, вкладки", PLAYER),
                 go("contrast", "Амбиент-свет", Glow.MODES[Glow.mode(this)], AMBIENT),
+                go("star", "Значки", "Создатель, друзья, саппортеры", BADGES),
                 go("lock", "Приватность", "Код на вход, чистые ссылки", PRIVACY),
                 go("star", "Фишки и комфорт", "Кот, защита экрана, точки", FUN),
                 go("motion", "Итоги недели", "Сколько смотрели и пропустили", STATS),
@@ -307,6 +309,22 @@ public final class SettingsActivity extends Activity {
         group(flag("tune", "Убрать Shorts", null, "hide_shorts"),
                 flag("tune", "Убрать «Подписки»", null, "hide_subs"),
                 flag("tune", "Убрать «Создать»", null, "hide_create"));
+    }
+
+    private void badges() {
+        back("Значки");
+        group(flag("star", "Показывать значки", "Рядом с именем канала", "badges"));
+        section("Какие бывают");
+        View[] kinds = new View[Badges.KINDS.length];
+        for (int i = 0; i < kinds.length; i++) {
+            ImageView picture = new ImageView(this);
+            picture.setImageBitmap(Badges.picture(this, i));
+            picture.setLayoutParams(new LinearLayout.LayoutParams(px(44), px(44)));
+            kinds[i] = row("star", Badges.TITLES[i], Badges.ABOUT[i], picture, null);
+        }
+        group(kinds);
+        note("Значки выдаёт создатель по юзернейму канала (@имя). Приложение раз в полчаса берёт общий список "
+                + "значков с сервера KitsuTube и ничего о вас не отправляет.");
     }
 
     private void ambient() {

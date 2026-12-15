@@ -317,7 +317,10 @@ def layer(sdk, base_path):
     changed["assets/kitsutube/extractor.jar"] = extractor_jar(sdk)
     for name, source in (("assets/kitsutube/microg.apk", tool("microg.apk")),
                          ("res/kitsutube/foreground.png", os.path.join(ROOT, "art", "foreground.png")),
-                         ("res/kitsutube/background.png", os.path.join(ROOT, "art", "background.png"))):
+                         ("res/kitsutube/background.png", os.path.join(ROOT, "art", "background.png")),
+                         ("assets/kitsutube/badge_creator.png", os.path.join(ROOT, "art", "badge_creator.png")),
+                         ("assets/kitsutube/badge_friend.png", os.path.join(ROOT, "art", "badge_friend.png")),
+                         ("assets/kitsutube/badge_supporter.png", os.path.join(ROOT, "art", "badge_supporter.png"))):
         with open(source, "rb") as handle:
             changed[name] = handle.read()
     return changed

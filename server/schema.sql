@@ -5,3 +5,6 @@ CREATE TABLE IF NOT EXISTS members (
   code TEXT NOT NULL, member TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (code, member));
 CREATE TABLE IF NOT EXISTS settings (
   code TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS badges (
+  handle TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', granted INTEGER NOT NULL);
+INSERT OR IGNORE INTO badges (handle, kind, name, granted) VALUES ('nurbek555-o5t', 'creator', '', 0);

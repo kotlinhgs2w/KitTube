@@ -42,6 +42,8 @@ import java.util.zip.ZipFile;
  * 3. Typeface.create goes through cat.kitsune.tube.Skin, which puts the chosen font in.
  * 4. Paint.setColor and GradientDrawable.setColor go through Skin too, for the
  *    colours that do not come from resources.
+ * 5. StaticLayout.Builder.obtain goes through cat.kitsune.tube.Badges, which puts a
+ *    badge after the names it knows.
  * Only the dex files that changed are written.
  */
 public final class Hook {
@@ -53,7 +55,7 @@ public final class Hook {
 
     private static final String TYPEFACE = "Landroid/graphics/Typeface;", SKIN = "Lcat/kitsune/tube/Skin;";
 
-    private static int states, metadata, models, fonts, paints;
+    private static int states, metadata, models, fonts, paints, layouts, texts, widths;
 
     public static void main(String[] args) throws Exception {
         File out = new File(args[1]);
@@ -69,11 +71,11 @@ public final class Hook {
                 System.out.println(entry.getName() + " rewritten");
             }
         }
-        if (states == 0 || metadata == 0 || models == 0) {
+        if (states == 0 || metadata == 0 || models == 0 || layouts == 0) {
             throw new IllegalStateException("hooks did not apply: " + states + ", " + metadata + ", " + models);
         }
         System.out.println("hooks: playback state " + states + ", metadata " + metadata + ", model " + models
-                + ", font " + fonts + ", colour " + paints);
+                + ", font " + fonts + ", colour " + paints + ", text " + layouts + "+" + texts + "+" + widths);
     }
 
     /** The Watch method that stands in for this call, or null. */
@@ -111,6 +113,34 @@ public final class Hook {
         return on.equals("Landroid/graphics/drawable/GradientDrawable;") ? on : null;
     }
 
+    /** StaticLayout.Builder.obtain(text, start, end, paint, width): the call Badges stands in for. */
+    private static boolean layout(Instruction instruction) {
+        if (instruction.getOpcode() != Opcode.INVOKE_STATIC
+                && instruction.getOpcode() != Opcode.INVOKE_STATIC_RANGE) return false;
+        MethodReference call = (MethodReference) ((ReferenceInstruction) instruction).getReference();
+        return call.getDefiningClass().equals("Landroid/text/StaticLayout$Builder;")
+                && call.getName().equals("obtain") && call.getParameterTypes().size() == 5;
+    }
+
+    /** TextView.setText(CharSequence): Badges.setText adds a badge after a name it knows. */
+    private static boolean setText(Instruction instruction) {
+        if (instruction.getOpcode() != Opcode.INVOKE_VIRTUAL) return false;
+        MethodReference call = (MethodReference) ((ReferenceInstruction) instruction).getReference();
+        return call.getDefiningClass().equals("Landroid/widget/TextView;") && call.getName().equals("setText")
+                && call.getParameterTypes().size() == 1
+                && call.getParameterTypes().get(0).toString().equals("Ljava/lang/CharSequence;");
+    }
+
+    /** Layout.getDesiredWidth / StaticLayout.getDesiredWidth: the width a text needs, which must include its badge. */
+    private static boolean width(Instruction instruction) {
+        if (instruction.getOpcode() != Opcode.INVOKE_STATIC
+                && instruction.getOpcode() != Opcode.INVOKE_STATIC_RANGE) return false;
+        MethodReference call = (MethodReference) ((ReferenceInstruction) instruction).getReference();
+        return (call.getDefiningClass().equals("Landroid/text/Layout;")
+                || call.getDefiningClass().equals("Landroid/text/StaticLayout;"))
+                && call.getName().equals("getDesiredWidth") && call.getReturnType().equals("F");
+    }
+
     private static boolean isModel(Method method) {
         if (!method.getDefiningClass().equals(MODEL) || !method.getName().equals("<init>")) return false;
         List<? extends CharSequence> takes = method.getParameterTypes();
@@ -124,7 +154,9 @@ public final class Hook {
                 if (isModel(method)) return true;
                 if (method.getImplementation() == null) continue;
                 for (Instruction instruction : method.getImplementation().getInstructions()) {
-                    if (standIn(instruction) != null || font(instruction) != null || paint(instruction) != null) return true;
+                    if (standIn(instruction) != null || font(instruction) != null || paint(instruction) != null
+                            || layout(instruction) || setText(instruction)
+                            || width(instruction)) return true;
                 }
             }
         }
@@ -154,6 +186,45 @@ public final class Hook {
             public Rewriter<Instruction> getInstructionRewriter(Rewriters rewriters) {
                 Rewriter<Instruction> usual = super.getInstructionRewriter(rewriters);
                 return instruction -> {
+                    if (layout(instruction)) {
+                        layouts++;
+                        MethodReference old = (MethodReference) ((ReferenceInstruction) instruction).getReference();
+                        ImmutableMethodReference ours = new ImmutableMethodReference("Lcat/kitsune/tube/Badges;",
+                                "obtain", old.getParameterTypes(), old.getReturnType());
+                        if (instruction instanceof Instruction35c) {
+                            Instruction35c c = (Instruction35c) instruction;
+                            return new ImmutableInstruction35c(Opcode.INVOKE_STATIC, c.getRegisterCount(),
+                                    c.getRegisterC(), c.getRegisterD(), c.getRegisterE(), c.getRegisterF(),
+                                    c.getRegisterG(), ours);
+                        }
+                        Instruction3rc r = (Instruction3rc) instruction;
+                        return new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, r.getStartRegister(),
+                                r.getRegisterCount(), ours);
+                    }
+                    if (width(instruction)) {
+                        widths++;
+                        MethodReference old = (MethodReference) ((ReferenceInstruction) instruction).getReference();
+                        ImmutableMethodReference ours = new ImmutableMethodReference("Lcat/kitsune/tube/Badges;",
+                                "getDesiredWidth", old.getParameterTypes(), "F");
+                        if (instruction instanceof Instruction35c) {
+                            Instruction35c c = (Instruction35c) instruction;
+                            return new ImmutableInstruction35c(Opcode.INVOKE_STATIC, c.getRegisterCount(),
+                                    c.getRegisterC(), c.getRegisterD(), c.getRegisterE(), c.getRegisterF(),
+                                    c.getRegisterG(), ours);
+                        }
+                        Instruction3rc r = (Instruction3rc) instruction;
+                        return new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, r.getStartRegister(),
+                                r.getRegisterCount(), ours);
+                    }
+                    if (setText(instruction)) {
+                        texts++;
+                        Instruction35c c = (Instruction35c) instruction;
+                        ImmutableMethodReference ours = new ImmutableMethodReference("Lcat/kitsune/tube/Badges;",
+                                "setText", Arrays.asList("Landroid/widget/TextView;", "Ljava/lang/CharSequence;"), "V");
+                        return new ImmutableInstruction35c(Opcode.INVOKE_STATIC, c.getRegisterCount(),
+                                c.getRegisterC(), c.getRegisterD(), c.getRegisterE(), c.getRegisterF(),
+                                c.getRegisterG(), ours);
+                    }
                     String painted = paint(instruction);
                     if (painted != null) {
                         paints++;

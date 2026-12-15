@@ -164,6 +164,7 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
         if (activity.getClass().getName().startsWith("cat.kitsune.")) return;
         Chrome.attach(activity);
         Glow.attach(activity);
+        Badges.refresh(activity);
         overlay(activity);
     }
 

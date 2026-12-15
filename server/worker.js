@@ -1,6 +1,11 @@
-// KitsuTube server: watching together and moving settings to another phone.
-// It keeps no names, accounts or addresses: a room holds a video id and a
-// position, a settings slot holds the mod's own switches.
+// KitsuTube server: watching together, moving settings to another phone, and
+// the badges shown beside a channel's name. A room holds a video id and a
+// position, a settings slot holds the mod's own switches, a badge is a channel
+// handle with the kind of badge it was given. No accounts, no addresses.
+
+import { PAGE } from "./admin.js";
+
+const KINDS = ["creator", "friend", "supporter"];
 
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const GUESTS = 3; // with the host, four
@@ -54,10 +59,101 @@ async function guests(db, room, now) {
   return row.n;
 }
 
+/** A channel handle out of "@name", "name" or a link to the channel; lower case; null when it is none. */
+function handleOf(input) {
+  let text = String(input || "").trim();
+  const link = text.match(/youtube\.com\/(@[^/?#\s]+)/i);
+  if (link) text = link[1];
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    return null;
+  }
+  text = text.replace(/^@/, "");
+  return /^[\p{L}\p{N}._-]{3,40}$/u.test(text) ? text.toLowerCase() : null;
+}
+
+/** The channel's name as its page gives it; "" when it cannot be had. */
+async function channelName(handle) {
+  try {
+    const page = await fetch("https://www.youtube.com/@" + encodeURIComponent(handle), {
+      headers: { "user-agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "accept-language": "en" },
+      signal: AbortSignal.timeout(4000),
+    });
+    const html = await page.text();
+    const found = html.match(/<meta property="og:title" content="([^"]{1,80})"/);
+    return found ? found[1].replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'") : "";
+  } catch {
+    return "";
+  }
+}
+
+async function same(a, b) {
+  const hash = (x) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(x));
+  const [one, two] = await Promise.all([hash(a), hash(b)]);
+  return crypto.subtle.timingSafeEqual(one, two);
+}
+
+async function admin(request, env, url) {
+  if (url.pathname === "/admin") {
+    return new Response(PAGE, {
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
+    });
+  }
+  if (request.method !== "POST") return no(405, "post");
+  const given = request.headers.get("x-admin") || "";
+  if (!env.ADMIN_KEY || !(await same(given, env.ADMIN_KEY))) {
+    await new Promise((done) => setTimeout(done, 800)); // a wrong guess costs time
+    return no(401, "неверный ключ");
+  }
+  const db = env.DB;
+  const what = url.pathname.slice("/admin/api/".length);
+  const value = (await body(request)) || {};
+
+  if (what === "list") {
+    const rows = (await db.prepare("SELECT handle, kind, name FROM badges ORDER BY granted DESC, handle").all()).results;
+    for (const row of rows) {
+      if (row.name) continue;
+      row.name = await channelName(row.handle);
+      if (row.name) await db.prepare("UPDATE badges SET name = ? WHERE handle = ?").bind(row.name, row.handle).run();
+    }
+    return json({ badges: rows });
+  }
+  if (what === "grant") {
+    const handle = handleOf(value.handle);
+    if (!handle) return no(400, "не похоже на юзернейм канала");
+    if (!KINDS.includes(value.kind)) return no(400, "неизвестный значок");
+    const count = (await db.prepare("SELECT COUNT(*) AS n FROM badges").first()).n;
+    const had = await db.prepare("SELECT name FROM badges WHERE handle = ?").bind(handle).first();
+    if (!had && count >= 2000) return no(503, "слишком много значков");
+    const name = had && had.name ? had.name : await channelName(handle);
+    await db.prepare("INSERT OR REPLACE INTO badges (handle, kind, name, granted) VALUES (?, ?, ?, ?)")
+      .bind(handle, value.kind, name, Date.now()).run();
+    return json({ handle });
+  }
+  if (what === "revoke") {
+    const handle = handleOf(value.handle);
+    if (!handle) return no(400, "handle");
+    await db.prepare("DELETE FROM badges WHERE handle = ?").bind(handle).run();
+    return json({});
+  }
+  return no(404, "not found");
+}
+
 export default {
   async fetch(request, env) {
     const db = env.DB;
     const url = new URL(request.url);
+
+    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/api/")) return admin(request, env, url);
+
+    // everyone's badges in one list: the phones never say whose they are looking for
+    if (url.pathname === "/badges" && request.method === "GET") {
+      const rows = (await db.prepare("SELECT handle, kind, name FROM badges").all()).results;
+      return new Response(JSON.stringify({ badges: rows.map((r) => ({ h: r.handle, k: r.kind, n: r.name })) }), {
+        headers: { "content-type": "application/json", "cache-control": "public, max-age=300" },
+      });
+    }
     const [kind, id, extra] = url.pathname.split("/").filter(Boolean);
     const now = Date.now();
     if (extra || (id && !/^[A-Z2-9]{6,8}$/.test(id))) return no(404, "not found");
