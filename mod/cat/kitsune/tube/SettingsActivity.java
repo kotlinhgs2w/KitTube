@@ -29,7 +29,7 @@ public final class SettingsActivity extends Activity {
 
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
             DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13,
-            AMBIENT = 14, BADGES = 15;
+            AMBIENT = 14, BADGES = 15, ADMIN = 16;
     private static final int PICK_BACKUP = 1;
     private static final String VERSION = "0.8.0";
 
@@ -90,6 +90,7 @@ public final class SettingsActivity extends Activity {
             case TOGETHER: together(); break;
             case AMBIENT: ambient(); break;
             case BADGES: badges(); break;
+            case ADMIN: admin(); break;
             default: home();
         }
         if (where >= LOOK && where <= FONT && Skin.signature(this) != Skin.applied) {
@@ -286,6 +287,8 @@ public final class SettingsActivity extends Activity {
 
     private void about() {
         back("О проекте");
+        section("Создатель");
+        group(row("lock", "Админ-панель", "Выдача значков по юзернейму канала", null, () -> open(ADMIN)));
         section("KitsuTube " + VERSION);
         group(web("link", "Исходный код", "github.com/siggmaez/KitsuTube · GPL-3.0",
                         "https://github.com/siggmaez/KitsuTube"),
@@ -309,6 +312,163 @@ public final class SettingsActivity extends Activity {
         group(flag("tune", "Убрать Shorts", null, "hide_shorts"),
                 flag("tune", "Убрать «Подписки»", null, "hide_subs"),
                 flag("tune", "Убрать «Создать»", null, "hide_create"));
+    }
+
+    // ------------------------------------------------------------ admin panel
+
+    private interface Answer {
+        void got(org.json.JSONObject answer, String error);
+    }
+
+    private String target = "";
+    private int adminKind = 1;
+    private org.json.JSONArray given;
+
+    /** Asks the server as the administrator; the answer comes back on the screen's thread. */
+    private void adminCall(String what, org.json.JSONObject body, String key, Answer then) {
+        new Thread(() -> {
+            try {
+                org.json.JSONObject answer = Cloud.call("POST", "/admin/api/" + what, body, key, "x-admin");
+                runOnUiThread(() -> then.got(answer, null));
+            } catch (Cloud.Refused refused) {
+                String why = refused.status == 401 ? "Неверный ключ"
+                        : refused.status == 400 ? "Не похоже на юзернейм канала" : "Сервер ответил " + refused.status;
+                runOnUiThread(() -> then.got(null, why));
+            } catch (Exception offline) {
+                runOnUiThread(() -> then.got(null, "Нет связи с сервером"));
+            }
+        }, "kitsutube-admin").start();
+    }
+
+    private void typed(String title, String hint, boolean secret, Typed then) {
+        android.widget.EditText box = new android.widget.EditText(this);
+        box.setHint(hint);
+        box.setSingleLine();
+        box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | (secret
+                ? android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                : android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | android.text.InputType.TYPE_TEXT_VARIATION_URI));
+        new android.app.AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setPositiveButton("Готово", (d, w) -> then.take(box.getText().toString()))
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    private void admin() {
+        back("Админ-панель");
+        String key = Style.prefs(this).getString("admin_key", null);
+        if (key == null) {
+            note("Только для создателя KitsuTube. Ключ остаётся на этом телефоне и никуда, кроме сервера "
+                    + "KitsuTube, не отправляется.");
+            group(row("lock", "Ввести ключ", "Ключ администратора", null,
+                    () -> typed("Ключ администратора", "ключ", true, words -> {
+                        String typed = words.trim();
+                        if (typed.isEmpty()) return;
+                        adminCall("list", new org.json.JSONObject(), typed, (answer, error) -> {
+                            if (error != null) {
+                                Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            Style.prefs(this).edit().putString("admin_key", typed).apply();
+                            given = answer.optJSONArray("badges");
+                            show(false);
+                        });
+                    })));
+            return;
+        }
+        section("Выдать значок");
+        group(row("group", "Канал", target.isEmpty() ? "Юзернейм или ссылка на канал" : "@" + target.replaceFirst("^@", ""),
+                null, () -> typed("Канал", "@юзернейм или ссылка", false, words -> {
+                    target = words.trim();
+                    show(false);
+                })));
+        View[] kinds = new View[Badges.KINDS.length];
+        for (int i = 0; i < kinds.length; i++) {
+            final int which = i;
+            ImageView picture = new ImageView(this);
+            picture.setImageBitmap(Badges.picture(this, i));
+            picture.setLayoutParams(new LinearLayout.LayoutParams(px(44), px(44)));
+            kinds[i] = row(i == adminKind ? "check" : "star", Badges.TITLES[i],
+                    i == adminKind ? "Выбрано" : null, picture, () -> {
+                        adminKind = which;
+                        show(false);
+                    });
+        }
+        group(kinds);
+        group(row("check", "Выдать значок", target.isEmpty() ? "Сначала укажите канал" : "Каналу @" + target.replaceFirst("^@", ""),
+                null, () -> {
+                    if (target.isEmpty()) {
+                        Toast.makeText(this, "Сначала укажите канал", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    try {
+                        org.json.JSONObject body = new org.json.JSONObject().put("handle", target)
+                                .put("kind", Badges.KINDS[adminKind]);
+                        adminCall("grant", body, key, (answer, error) -> {
+                            if (error != null) {
+                                Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                                if (error.equals("Неверный ключ")) leave();
+                                return;
+                            }
+                            Toast.makeText(this, "Выдано: @" + answer.optString("handle"), Toast.LENGTH_SHORT).show();
+                            target = "";
+                            given = null;
+                            show(false);
+                        });
+                    } catch (org.json.JSONException impossible) {
+                        throw new IllegalStateException(impossible);
+                    }
+                }));
+        section("Выданные значки");
+        if (given == null) {
+            note("Загружаю список…");
+            adminCall("list", new org.json.JSONObject(), key, (answer, error) -> {
+                if (error != null) {
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                    if (error.equals("Неверный ключ")) leave();
+                    return;
+                }
+                given = answer.optJSONArray("badges");
+                if (where == ADMIN) show(false);
+            });
+        } else if (given.length() == 0) {
+            note("Пока никому не выдано.");
+        } else {
+            View[] all = new View[given.length()];
+            for (int i = 0; i < all.length; i++) {
+                org.json.JSONObject one = given.optJSONObject(i);
+                String handle = one.optString("handle"), name = one.optString("name");
+                int index = Math.max(0, Badges.index(one.optString("kind")));
+                ImageView picture = new ImageView(this);
+                picture.setImageBitmap(Badges.picture(this, index));
+                picture.setLayoutParams(new LinearLayout.LayoutParams(px(36), px(36)));
+                all[i] = row("star", "@" + handle,
+                        Badges.TITLES[index] + (name.isEmpty() ? "" : " · " + name), picture,
+                        () -> new android.app.AlertDialog.Builder(this).setTitle("Забрать значок у @" + handle + "?")
+                                .setPositiveButton("Забрать", (d, w) -> {
+                                    try {
+                                        adminCall("revoke", new org.json.JSONObject().put("handle", handle), key,
+                                                (answer, error) -> {
+                                                    if (error != null) {
+                                                        Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                                                        return;
+                                                    }
+                                                    given = null;
+                                                    show(false);
+                                                });
+                                    } catch (org.json.JSONException impossible) {
+                                        throw new IllegalStateException(impossible);
+                                    }
+                                }).setNegativeButton("Отмена", null).show());
+            }
+            group(all);
+        }
+        note("Список значков телефоны берут раз в полчаса, поэтому новый значок появляется не сразу.");
+        group(row("lock", "Выйти из панели", "Ключ будет забыт на этом телефоне", null, this::leave));
+    }
+
+    private void leave() {
+        Style.prefs(this).edit().remove("admin_key").apply();
+        given = null;
+        show(false);
     }
 
     private void badges() {
@@ -407,7 +567,10 @@ public final class SettingsActivity extends Activity {
     private org.json.JSONObject switches() throws org.json.JSONException {
         org.json.JSONObject all = new org.json.JSONObject();
         for (java.util.Map.Entry<String, ?> one : Style.prefs(this).getAll().entrySet()) {
-            if (!one.getKey().equals("pin")) all.put(one.getKey(), one.getValue());
+            // only the switches: not the lock code, a key, or the badge list
+            if (!one.getKey().equals("pin") && (one.getValue() instanceof Boolean || one.getValue() instanceof Integer)) {
+                all.put(one.getKey(), one.getValue());
+            }
         }
         return all;
     }

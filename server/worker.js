@@ -1,9 +1,7 @@
 // KitsuTube server: watching together, moving settings to another phone, and
-// the badges shown beside a channel's name. A room holds a video id and a
+// the badges shown beside a channel's name (given from inside the app). A room holds a video id and a
 // position, a settings slot holds the mod's own switches, a badge is a channel
 // handle with the kind of badge it was given. No accounts, no addresses.
-
-import { PAGE } from "./admin.js";
 
 const KINDS = ["creator", "friend", "supporter"];
 
@@ -95,11 +93,6 @@ async function same(a, b) {
 }
 
 async function admin(request, env, url) {
-  if (url.pathname === "/admin") {
-    return new Response(PAGE, {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
-    });
-  }
   if (request.method !== "POST") return no(405, "post");
   const given = request.headers.get("x-admin") || "";
   if (!env.ADMIN_KEY || !(await same(given, env.ADMIN_KEY))) {
@@ -145,7 +138,7 @@ export default {
     const db = env.DB;
     const url = new URL(request.url);
 
-    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/api/")) return admin(request, env, url);
+    if (url.pathname.startsWith("/admin/api/")) return admin(request, env, url);
 
     // everyone's badges in one list: the phones never say whose they are looking for
     if (url.pathname === "/badges" && request.method === "GET") {

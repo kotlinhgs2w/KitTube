@@ -30,12 +30,18 @@ final class Cloud {
 
     /** Call off the main thread. */
     static JSONObject call(String method, String path, JSONObject body, String key) throws Exception {
+        return call(method, path, body, key, "x-key");
+    }
+
+    /** The same, with the key sent in the header of the given name. */
+    static JSONObject call(String method, String path, JSONObject body, String key, String header)
+            throws Exception {
         HttpURLConnection link = (HttpURLConnection) new URL(SERVER + path).openConnection();
         link.setConnectTimeout(10000);
         link.setReadTimeout(10000);
         link.setRequestMethod(method);
         link.setRequestProperty("User-Agent", "KitsuTube");
-        if (key != null) link.setRequestProperty("x-key", key);
+        if (key != null) link.setRequestProperty(header, key);
         try {
             if (body != null) {
                 link.setDoOutput(true);
