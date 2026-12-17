@@ -1,5 +1,5 @@
 /*
- * KitsuTube (GPL-3.0). Talking to KitsuTube's own server (server/worker.js).
+ * KitsuTube (GPL-3.0). Talking to ValTube's server (server/worker.js).
  */
 package cat.kitsune.tube;
 
@@ -16,7 +16,7 @@ import java.security.SecureRandom;
 
 final class Cloud {
 
-    private static final String SERVER = "https://kitsutube.sonic-nurali.workers.dev";
+    private static final String SERVER = "https://REPLACE_WITH_YOUR_WORKER_URL";
 
     /** The server said no; the status says why. */
     static final class Refused extends IOException {
