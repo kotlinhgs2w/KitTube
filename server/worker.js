@@ -1,4 +1,4 @@
-// KitsuTube server: watching together, moving settings to another phone, and
+// ValTube server: watching together, moving settings to another phone, and
 // the badges shown beside a channel's name (given from inside the app). A room holds a video id and a
 // position, a settings slot holds the mod's own switches, a badge is a channel
 // handle with the kind of badge it was given. No accounts, no addresses.
