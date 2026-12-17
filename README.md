@@ -244,30 +244,46 @@ adb logcat -s KitsuTubePlugin
 
 ## ☁️ Сервер ValTube
 
-Сервер ValTube разворачивается отдельно от KitsuTube на Cloudflare Workers + D1. Бесплатный тариф на старте подходит для небольшого списка значков: Workers Free включает до 100 000 запросов в сутки, D1 — до 5 млн прочитанных строк и 100 000 записанных строк в сутки, а также 5 ГБ хранилища. При превышении дневных лимитов запросы могут временно перестать работать до сброса лимита. Следи за Usage в панели Cloudflare. [Лимиты Workers](https://developers.cloudflare.com/workers/platform/limits/) · [Тарифы D1 и Workers](https://developers.cloudflare.com/workers/platform/pricing/).
+Сервер ValTube разворачивается отдельно от KitsuTube на Cloudflare Workers + D1. Бесплатный тариф для небольшого проекта включает до 100 000 запросов Worker в сутки, до 5 млн прочитанных строк D1 и 100 000 записанных строк D1 в сутки, 5 ГБ хранилища D1. Если превысить дневной лимит, соответствующие запросы могут временно перестать работать до сброса лимита. Проверяй Usage в Cloudflare. [Лимиты Workers](https://developers.cloudflare.com/workers/platform/limits/) · [Тарифы Workers и D1](https://developers.cloudflare.com/workers/platform/pricing/).
 
 ### Развёртывание (бесплатно)
 
-1. Создай аккаунт Cloudflare и открой **Workers & Pages**.
-2. Создай D1 database с именем `valtube`.
-3. Открой D1 → созданная база → Console и выполни SQL из файла [`server/schema.sql`](server/schema.sql).
-4. Создай Worker с именем `valtube-api`. В редактор Worker вставь содержимое [`server/worker.js`](server/worker.js) и нажми Deploy.
-5. В настройках Worker открой **Bindings** → **Add** → **D1 database**. Название переменной (Variable name) должно быть ровно `DB`, выбери базу `valtube`, сохрани и снова Deploy.
-6. В **Settings → Variables and Secrets** добавь секрет с именем `ADMIN_KEY`. Сгенерируй длинный случайный пароль, который нигде больше не используешь. Не отправляй его в чат и не добавляй в GitHub.
-7. Скопируй публичный адрес Worker, например `https://valtube-api.ТВОЙ-АККАУНТ.workers.dev`. Это пример формата, используй именно адрес, который покажет Cloudflare.
-8. В файлах `mod/cat/kitsune/tube/Cloud.java` и `mod/cat/kitsune/tube/Badges.java` замени `https://REPLACE_WITH_YOUR_WORKER_URL` на свой адрес Worker (без завершающего слэша). Сохрани изменения в ветке и только потом собирай APK.
+Понадобится компьютер с Node.js. Если аккаунт Cloudflare или управление секретами требуют взрослого владельца по правилам сервиса, попроси родителя/опекуна помочь с настройкой.
 
-Проверка: открой `АДРЕС-ТВОЕГО-WORKER/badges` в браузере. До выдачи значков должен вернуться JSON с пустым списком. Если появляется ошибка про DB, проверь binding с именем `DB`.
+1. Создай аккаунт Cloudflare на официальном сайте и открой [Workers & Pages](https://dash.cloudflare.com/).
+2. На компьютере скачай ZIP этой ветки GitHub, распакуй его и открой терминал в папке `server`.
+3. Установи Node.js LTS, затем выполни:
+   ```sh
+   npx wrangler login
+   npx wrangler d1 create valtube
+   ```
+   Войди в Cloudflare в открывшемся браузере. Если Wrangler спросит, добавить ли базу в конфигурацию проекта, выбери **Yes**. Binding должен называться ровно `DB`.
+4. Создай таблицы в своей удалённой базе:
+   ```sh
+   npx wrangler d1 execute valtube --remote --file schema.sql
+   ```
+5. Создай секрет администратора:
+   ```sh
+   npx wrangler secret put ADMIN_KEY
+   ```
+   Введи длинный случайный пароль, который не используешь где-либо ещё. Не отправляй его в чат и не добавляй в GitHub.
+6. Разверни Worker:
+   ```sh
+   npx wrangler deploy
+   ```
+   В терминале появится адрес вида `https://valtube-api.ТВОЙ-АККАУНТ.workers.dev`. Скопируй именно выданный адрес.
+7. В GitHub открой в этой ветке файлы `mod/cat/kitsune/tube/Cloud.java` и `mod/cat/kitsune/tube/Badges.java`. В каждом замени `https://REPLACE_WITH_YOUR_WORKER_URL` на адрес своего Worker (без завершающего слэша), сохрани изменения.
+8. Открой в браузере `АДРЕС-ТВОЕГО-WORKER/badges`. Если всё настроено, вернётся JSON с пустым списком значков.
 
 ### Админ-панель
 
-После установки собранного APK открой **Настройки мода → О проекте → Админ-панель**, введи свой `ADMIN_KEY`, затем привяжи Google-аккаунт. Ключ спрашивается при входе и не сохраняется в приложении. Выдавать значки можно по `@username` или ссылке на канал; поддерживаются Creator, Friend и Supporter.
+После сборки и установки ValTube открой **Настройки мода → О проекте → Админ-панель**, введи свой `ADMIN_KEY`, затем привяжи свой Google-аккаунт. Ключ спрашивается при входе и не сохраняется в приложении. Выдавать значки можно по `@username` или ссылке на канал; доступны Creator, Friend и Supporter.
 
-**Важно:** не выкладывай `ADMIN_KEY`, не вставляй его в Java-код и не присылай никому. Если он случайно стал публичным, замени секрет в Cloudflare.
+**Безопасность:** никогда не публикуй `ADMIN_KEY`, не вставляй его в Java-код и не присылай никому. Если он случайно стал публичным, замени секрет через `npx wrangler secret put ADMIN_KEY`.
 
-### Сборка
+### Сборка APK
 
-Сервер и APK — разные части. Развёртывание Worker не создаёт APK автоматически. Для APK нужен исходный YouTube 21.35.448, Python 3 с `bsdiff4`, JDK 17+ и Android SDK; команды сборки описаны ниже. Совместимость с Android 16 нужно проверить на устройстве.
+Развёртывание Worker не создаёт APK автоматически. Для APK нужен исходный YouTube 21.35.448, Python 3 с `bsdiff4`, JDK 17+ и Android SDK; команды сборки описаны ниже. Совместимость с Android 16 пока не подтверждена — её нужно проверить на устройстве.
 
 ## 🧩 .kpatch
 
