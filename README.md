@@ -262,16 +262,16 @@ adb logcat -s KitsuTubePlugin
    ```sh
    npx wrangler d1 execute valtube --remote --file schema.sql
    ```
-5. Создай секрет администратора:
-   ```sh
-   npx wrangler secret put ADMIN_KEY
-   ```
-   Введи длинный случайный пароль, который не используешь где-либо ещё. Не отправляй его в чат и не добавляй в GitHub.
-6. Разверни Worker:
+5. Разверни Worker:
    ```sh
    npx wrangler deploy
    ```
    В терминале появится адрес вида `https://valtube-api.ТВОЙ-АККАУНТ.workers.dev`. Скопируй именно выданный адрес.
+6. Добавь секрет администратора:
+   ```sh
+   npx wrangler secret put ADMIN_KEY
+   ```
+   Введи длинный случайный пароль, который не используешь где-либо ещё. Не отправляй его в чат и не добавляй в GitHub. Команда обновит развёрнутый Worker.
 7. В GitHub открой в этой ветке файлы `mod/cat/kitsune/tube/Cloud.java` и `mod/cat/kitsune/tube/Badges.java`. В каждом замени `https://REPLACE_WITH_YOUR_WORKER_URL` на адрес своего Worker (без завершающего слэша), сохрани изменения.
 8. Открой в браузере `АДРЕС-ТВОЕГО-WORKER/badges`. Если всё настроено, вернётся JSON с пустым списком значков.
 
