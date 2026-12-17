@@ -1,6 +1,6 @@
 /*
  * KitsuTube (GPL-3.0). The badges shown beside a channel's name: the creator's,
- * a friend's and a supporter's. The list comes from KitsuTube's server.
+ * a friend's and a supporter's. The list comes from ValTube's server.
  */
 package cat.kitsune.tube;
 
@@ -34,7 +34,7 @@ public final class Badges {
             "Красная иконка", "Фиолетовая иконка"};
 
     private static final long EVERY = 30L * 60 * 1000;
-    private static final String SERVER = "https://kitsutube.sonic-nurali.workers.dev";
+    private static final String SERVER = "https://REPLACE_WITH_YOUR_WORKER_URL";
 
     // handle (lower case) -> kind, and the channel's name -> kind
     private static volatile Map<String, String> handles = new HashMap<>(), names = new HashMap<>();
@@ -59,7 +59,7 @@ public final class Badges {
                 HttpURLConnection link = (HttpURLConnection) new URL(SERVER + "/badges").openConnection();
                 link.setConnectTimeout(10000);
                 link.setReadTimeout(10000);
-                link.setRequestProperty("User-Agent", "KitsuTube");
+                link.setRequestProperty("User-Agent", "ValTube");
                 try (InputStream in = link.getInputStream()) {
                     String text = new String(in.readAllBytes(), "UTF-8");
                     if (read(text)) Style.prefs(app).edit().putString("badges_list", text).apply();
