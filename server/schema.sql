@@ -8,4 +8,3 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS admins (hash TEXT PRIMARY KEY, added INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS badges (
   handle TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', granted INTEGER NOT NULL);
-INSERT OR IGNORE INTO badges (handle, kind, name, granted) VALUES ('nurbek555-o5t', 'creator', '', 0);
