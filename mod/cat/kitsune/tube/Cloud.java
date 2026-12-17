@@ -40,7 +40,7 @@ final class Cloud {
         link.setConnectTimeout(10000);
         link.setReadTimeout(10000);
         link.setRequestMethod(method);
-        link.setRequestProperty("User-Agent", "KitsuTube");
+        link.setRequestProperty("User-Agent", "ValTube");
         if (key != null) link.setRequestProperty(header, key);
         try {
             if (body != null) {
