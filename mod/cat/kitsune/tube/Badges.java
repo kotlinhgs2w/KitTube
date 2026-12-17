@@ -29,8 +29,8 @@ import java.util.Map;
 public final class Badges {
 
     static final String[] KINDS = {"creator", "friend", "supporter"};
-    static final String[] TITLES = {"Создатель", "Друг создателя", "Саппортер"};
-    static final String[] ABOUT = {"Тот, кто сделал KitsuTube. Иконка с короной",
+    static final String[] TITLES = {"Создатель ValTube", "Друг ValTube", "Саппортер ValTube"};
+    static final String[] ABOUT = {"Создатель ValTube. Иконка с короной",
             "Красная иконка", "Фиолетовая иконка"};
 
     private static final long EVERY = 30L * 60 * 1000;
@@ -69,7 +69,7 @@ public final class Badges {
             } catch (Exception offline) {
                 asked = -EVERY; // try again the next time
             }
-        }, "kitsutube-badges").start();
+        }, "valtube-badges").start();
     }
 
     private static boolean read(String text) {
