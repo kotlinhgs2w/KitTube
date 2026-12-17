@@ -142,7 +142,7 @@ public final class SettingsActivity extends Activity {
     // ---------------------------------------------------------------- pages
 
     private void home() {
-        hero("KitsuTube", "YouTube 21.35.448 · версия " + VERSION);
+        hero("ValTube", "YouTube 21.35.448 · версия " + VERSION);
         section("Основные настройки");
         tiles(tile("palette", "Оформление", Style.NAMES[Style.get(this)], () -> open(LOOK)),
                 tile("download", "Скачивание", "Качество и FPS", () -> open(DOWNLOADS)));
@@ -292,14 +292,14 @@ public final class SettingsActivity extends Activity {
         back("Скачивание");
         section("Кнопка под видео");
         SharedPreferences morphe = getSharedPreferences("morphe_prefs", Context.MODE_PRIVATE);
-        group(toggle("download", "Скачивать через KitsuTube", "Список качества и FPS по кнопке «Скачать»",
+        group(toggle("download", "Скачивать через ValTube", "Список качества и FPS по кнопке «Скачать»",
                 morphe.getBoolean("morphe_external_downloader_action_button", true), on -> {
                     morphe.edit().putBoolean("morphe_external_downloader_action_button", on)
                             .putString("morphe_external_downloader_name", getPackageName()).apply();
                     Toast.makeText(this, "Перезапустите приложение", Toast.LENGTH_SHORT).show();
                 }));
         section("Файлы");
-        group(row("folder", "Открыть загрузки", "Загрузки/KitsuTube", null,
+        group(row("folder", "Открыть загрузки", "Загрузки/ValTube", null,
                 () -> startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))));
     }
 
@@ -316,7 +316,7 @@ public final class SettingsActivity extends Activity {
             section("Создатель");
             group(row("lock", "Админ-панель", "Выдача значков по юзернейму канала", null, () -> open(ADMIN)));
         }
-        section("KitsuTube " + VERSION);
+        section("ValTube " + VERSION);
         group(web("link", "Исходный код", "github.com/siggmaez/KitsuTube · GPL-3.0",
                         "https://github.com/siggmaez/KitsuTube"),
                 web("info", "Morphe patches", "Вход через MicroG, воспроизведение, реклама",
@@ -433,7 +433,7 @@ public final class SettingsActivity extends Activity {
         }
         String key = adminKey;
         if (key == null) {
-            note("Только для создателя KitsuTube. Ключ спрашивается при каждом входе, нигде не сохраняется "
+            note("Только для администратора ValTube. Ключ спрашивается при каждом входе, нигде не сохраняется "
                     + "и уходит только на сервер KitsuTube.");
             group(row("lock", "Ввести ключ", "Ключ администратора", null,
                     () -> typed("Ключ администратора", "ключ", true, words -> {
@@ -666,7 +666,7 @@ public final class SettingsActivity extends Activity {
     private void checkAccess() {
         Toast.makeText(this, "Проверяю, это может занять пару минут…", Toast.LENGTH_LONG).show();
         new Thread(() -> {
-            String report = "KitsuTube " + VERSION + "\n" + Dpi.check();
+            String report = "ValTube " + VERSION + "\n" + Dpi.check();
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 new android.app.AlertDialog.Builder(this).setTitle("Проверка доступа").setMessage(report)
@@ -944,7 +944,7 @@ public final class SettingsActivity extends Activity {
     private void service() {
         back("Служебное");
         section("Настройки");
-        group(row("folder", "Сохранить настройки", "Файл в Загрузки/KitsuTube, код в него не попадает",
+        group(row("folder", "Сохранить настройки", "Файл в Загрузки/ValTube, код в него не попадает",
                         null, this::backup),
                 row("download", "Восстановить из файла", null, null, () -> startActivityForResult(
                         new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -973,7 +973,7 @@ public final class SettingsActivity extends Activity {
         } catch (android.content.pm.PackageManager.NameNotFoundException missing) {
             // said as it is
         }
-        return "KitsuTube " + VERSION + " · YouTube 21.35.448\nAndroid " + android.os.Build.VERSION.RELEASE
+        return "ValTube " + VERSION + " · YouTube 21.35.448\nAndroid " + android.os.Build.VERSION.RELEASE
                 + " · " + android.os.Build.MODEL + " · " + android.os.Build.SUPPORTED_ABIS[0]
                 + "\nMicroG: " + microg + "\n" + Watch.report();
     }
@@ -983,7 +983,7 @@ public final class SettingsActivity extends Activity {
             Files.publish(this, new java.io.ByteArrayInputStream(switches().toString(1)
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)), "kitsutube-settings.json",
                     "application/json");
-            Toast.makeText(this, "Сохранено в Загрузки/KitsuTube", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Сохранено в Загрузки/ValTube", Toast.LENGTH_SHORT).show();
         } catch (Exception broken) {
             Toast.makeText(this, "Не сохранилось: " + broken.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -1006,7 +1006,7 @@ public final class SettingsActivity extends Activity {
             apply(new org.json.JSONObject(
                     new String(bytes, 0, length, java.nio.charset.StandardCharsets.UTF_8)));
         } catch (Exception broken) {
-            Toast.makeText(this, "Это не файл настроек KitsuTube", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Это не файл настроек ValTube", Toast.LENGTH_LONG).show();
         }
     }
 
