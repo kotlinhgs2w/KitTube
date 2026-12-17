@@ -640,11 +640,11 @@ public final class SettingsActivity extends Activity {
                 + "доступно в вашей стране. Адрес телефона она не меняет и заблокированный YouTube сама не открывает.");
 
         section("Если YouTube заблокирован");
-        View[] routes = new View[Net.ROUTES.length];
+        View[] routes = new View[Net.ORDER.length];
         for (int i = 0; i < routes.length; i++) {
-            final int choice = i;
-            routes[i] = option("lock", Net.ROUTES[i], Net.ROUTE_NOTES[i], Net.route(this) == i, () -> {
-                if (choice == 2 && Net.address(Net.proxy(this)) == null) {
+            final int choice = Net.ORDER[i];
+            routes[i] = option("lock", Net.ROUTES[choice], Net.ROUTE_NOTES[choice], Net.route(this) == choice, () -> {
+                if (choice == Net.OWN && Net.address(Net.proxy(this)) == null) {
                     askProxy();
                     return;
                 }
@@ -653,12 +653,27 @@ public final class SettingsActivity extends Activity {
             });
         }
         group(routes);
-        if (Net.route(this) == 2) {
+        if (Net.route(this) == Net.OWN) {
             group(row("tune", "Адрес прокси", Net.proxy(this), null, this::askProxy));
         }
         note("«Обход блокировки» помогает там, где YouTube режут фильтры провайдера (DPI). Если закрыт сам "
                 + "адрес серверов, нужен свой прокси или VPN. Вход в аккаунт идёт через MicroG и обход не использует."
-                + (Net.route(this) == 1 ? "\nСоединений через обход с запуска: " + Net.served.get() : ""));
+                + (Dpi.served.get() > 0 ? "\nСоединений через обход с запуска: " + Dpi.served.get() : ""));
+        group(row("info", "Проверить доступ", "Какие серверы YouTube отвечают и каким способом", null,
+                this::checkAccess));
+    }
+
+    private void checkAccess() {
+        Toast.makeText(this, "Проверяю, это может занять пару минут…", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            String report = "KitsuTube " + VERSION + "\n" + Dpi.check();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                new android.app.AlertDialog.Builder(this).setTitle("Проверка доступа").setMessage(report)
+                        .setPositiveButton("Скопировать", (d, w) -> copy(report))
+                        .setNegativeButton("Закрыть", null).show();
+            });
+        }, "kitsutube-check").start();
     }
 
     private void askProxy() {
@@ -667,7 +682,7 @@ public final class SettingsActivity extends Activity {
                 Toast.makeText(this, "Нужен адрес и порт, без пароля", Toast.LENGTH_LONG).show();
                 return;
             }
-            Style.prefs(this).edit().putString("proxy", typedText.trim()).putInt("route", 2).apply();
+            Style.prefs(this).edit().putString("proxy", typedText.trim()).putInt("route", Net.OWN).apply();
             again();
         });
     }

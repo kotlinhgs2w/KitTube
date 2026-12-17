@@ -1,0 +1,425 @@
+/*
+ * KitsuTube (GPL-3.0). Getting to YouTube past a filter: names looked up over
+ * HTTPS, and the first TLS message sent so that a filter does not recognise it.
+ *
+ * Nothing of Android here, so that it can be run and tried on a computer:
+ *     java mod/cat/kitsune/tube/Dpi.java           (a proxy on 127.0.0.1:18322)
+ */
+package cat.kitsune.tube;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class Dpi {
+
+    static final String[] WAYS = {"две TLS-записи", "два TCP-пакета", "три TLS-записи", "первый байт отдельно"};
+    private static final int DIRECT = -1;
+
+    /** DNS over HTTPS by address, so that no name has to be looked up to reach them. */
+    private static final String[] RESOLVERS = {
+            "https://8.8.8.8/resolve", "https://1.1.1.1/dns-query", "https://8.8.4.4/resolve",
+            "https://1.0.0.1/dns-query", "https://9.9.9.9:5053/dns-query", "https://94.140.14.14/resolve"};
+    private static final Pattern ADDRESS = Pattern.compile("\"data\"\\s*:\\s*\"(\\d{1,3}(?:\\.\\d{1,3}){3})\"");
+
+    /** Connections that went through the proxy since it started. */
+    static final AtomicInteger served = new AtomicInteger();
+
+    private static final Map<String, Found> names = new ConcurrentHashMap<>();
+    /** The way that worked last, by site. */
+    private static final Map<String, Integer> worked = new ConcurrentHashMap<>();
+    private static volatile int resolver;
+    private static ServerSocket server;
+    private static ExecutorService pool;
+
+    private static final class Found {
+        final InetAddress[] addresses;
+        final long until = System.currentTimeMillis() + 300_000;
+
+        Found(InetAddress[] addresses) {
+            this.addresses = addresses;
+        }
+    }
+
+    private Dpi() {
+    }
+
+    // --------------------------------------------------------------- names
+
+    static InetAddress[] resolve(String host) throws IOException {
+        if (host.equals("localhost") || host.matches("[0-9.]+") || host.indexOf(':') >= 0) {
+            return InetAddress.getAllByName(host);
+        }
+        Found found = names.get(host);
+        if (found != null && found.until > System.currentTimeMillis()) return found.addresses;
+        InetAddress[] addresses = overHttps(host);
+        // no resolver answered: the phone's own DNS is better than nothing
+        if (addresses == null) addresses = InetAddress.getAllByName(host);
+        names.put(host, new Found(addresses));
+        return addresses;
+    }
+
+    private static InetAddress[] overHttps(String host) {
+        int first = resolver;
+        for (int i = 0; i < 3; i++) {
+            int at = (first + i) % RESOLVERS.length;
+            try {
+                HttpURLConnection link = (HttpURLConnection) new URL(RESOLVERS[at] + "?name=" + host + "&type=A")
+                        .openConnection(Proxy.NO_PROXY);
+                link.setRequestProperty("Accept", "application/dns-json");
+                link.setConnectTimeout(3000);
+                link.setReadTimeout(3000);
+                String answer;
+                try (InputStream in = link.getInputStream()) {
+                    answer = new String(all(in), StandardCharsets.UTF_8);
+                }
+                List<InetAddress> out = new ArrayList<>();
+                for (Matcher m = ADDRESS.matcher(answer); m.find() && out.size() < 4; ) {
+                    out.add(InetAddress.getByName(m.group(1)));
+                }
+                if (out.isEmpty()) continue;
+                resolver = at;
+                return out.toArray(new InetAddress[0]);
+            } catch (IOException unreachable) {
+                resolver = (at + 1) % RESOLVERS.length;
+            }
+        }
+        return null;
+    }
+
+    private static byte[] all(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        for (int n; (n = in.read(buffer)) > 0 && out.size() < 65536; ) out.write(buffer, 0, n);
+        return out.toByteArray();
+    }
+
+    // ------------------------------------------------------ the first message
+
+    /** The middle of the server name in a ClientHello, or 1 when it has none. */
+    static int cut(byte[] b) {
+        try {
+            int at = 38;                                   // type, length, version, random
+            at += 1 + (b[at] & 0xff);                      // session id
+            at += 2 + ((b[at] & 0xff) << 8 | b[at + 1] & 0xff);   // cipher suites
+            at += 1 + (b[at] & 0xff);                      // compression
+            at += 2;                                       // length of the extensions
+            while (at + 4 <= b.length) {
+                int type = (b[at] & 0xff) << 8 | b[at + 1] & 0xff;
+                int size = (b[at + 2] & 0xff) << 8 | b[at + 3] & 0xff;
+                if (type == 0) {
+                    int name = (b[at + 7] & 0xff) << 8 | b[at + 8] & 0xff;
+                    int middle = at + 9 + name / 2;
+                    return middle > 0 && middle < b.length ? middle : 1;
+                }
+                at += 4 + size;
+            }
+        } catch (ArrayIndexOutOfBoundsException unusual) {
+            // cut at the start instead
+        }
+        return 1;
+    }
+
+    /** The pieces a first TLS record (5 bytes of header, then the body) is sent as, one packet each. */
+    static byte[][] pieces(byte[] record, int way) {
+        if (way == DIRECT || record.length < 8 || record[0] != 0x16) return new byte[][]{record};
+        byte[] body = Arrays.copyOfRange(record, 5, record.length);
+        int middle = cut(body);
+        switch (way) {
+            case 0:
+                return new byte[][]{frame(record, body, 0, middle), frame(record, body, middle, body.length)};
+            case 1:
+                return new byte[][]{Arrays.copyOfRange(record, 0, 5 + middle),
+                        Arrays.copyOfRange(record, 5 + middle, record.length)};
+            case 2:
+                int early = Math.max(1, Math.min(middle - 1, 3));
+                if (middle <= early) return pieces(record, 0);
+                return new byte[][]{frame(record, body, 0, early), frame(record, body, early, middle),
+                        frame(record, body, middle, body.length)};
+            default:
+                return new byte[][]{Arrays.copyOfRange(record, 0, 1), Arrays.copyOfRange(record, 1, 5 + middle),
+                        Arrays.copyOfRange(record, 5 + middle, record.length)};
+        }
+    }
+
+    private static byte[] frame(byte[] header, byte[] body, int from, int to) {
+        byte[] out = new byte[5 + to - from];
+        System.arraycopy(header, 0, out, 0, 3);
+        out[3] = (byte) ((to - from) >> 8);
+        out[4] = (byte) (to - from);
+        System.arraycopy(body, from, out, 5, to - from);
+        return out;
+    }
+
+    // --------------------------------------------------------------- dialling
+
+    /** A connection on which the server has answered, and what it has said so far. */
+    private static final class Answered {
+        Socket socket;
+        byte[] said;
+    }
+
+    private static Socket open(String host, int port) throws IOException {
+        IOException last = new IOException("no address for " + host);
+        for (InetAddress address : resolve(host)) {
+            Socket socket = new Socket(Proxy.NO_PROXY);
+            try {
+                socket.connect(new InetSocketAddress(address, port), 7000);
+                socket.setTcpNoDelay(true);
+                return socket;
+            } catch (IOException no) {
+                socket.close();
+                last = no;
+            }
+        }
+        throw last;
+    }
+
+    /** Send the hello one way and wait for the server's handshake. */
+    private static Answered attempt(String host, int port, byte[] hello, int way, int wait) throws IOException {
+        Socket socket = open(host, port);
+        try {
+            OutputStream out = socket.getOutputStream();
+            for (byte[] piece : pieces(hello, way)) {
+                out.write(piece);
+                out.flush();
+                pause(12);
+            }
+            socket.setSoTimeout(wait);
+            byte[] buffer = new byte[16384];
+            int n = socket.getInputStream().read(buffer);
+            // 0x16 is a handshake; silence, a reset or an alert means this way did not get through
+            if (n <= 0 || buffer[0] != 0x16) throw new IOException("no handshake");
+            socket.setSoTimeout(0);
+            Answered answered = new Answered();
+            answered.socket = socket;
+            answered.said = Arrays.copyOf(buffer, n);
+            return answered;
+        } catch (IOException failed) {
+            socket.close();
+            throw failed;
+        }
+    }
+
+    private static void pause(int ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException stop) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static String site(String host) {
+        int dot = host.lastIndexOf('.', host.lastIndexOf('.') - 1);
+        return dot < 0 ? host : host.substring(dot + 1);
+    }
+
+    /** Try the way that worked last, then the others. */
+    private static Answered dial(String host, int port, byte[] hello) throws IOException {
+        String site = site(host);
+        int start = worked.getOrDefault(site, 0);
+        IOException last = null;
+        for (int i = 0; i < WAYS.length; i++) {
+            int way = (start + i) % WAYS.length;
+            try {
+                Answered answered = attempt(host, port, hello, way, 6000);
+                worked.put(site, way);
+                return answered;
+            } catch (IOException failed) {
+                last = failed;
+                // the address itself may be the problem: look it up again
+                names.remove(host);
+            }
+        }
+        throw last;
+    }
+
+    // ------------------------------------------------------------- the check
+
+    /** For each of YouTube's servers, which ways get an answer. Takes a while; not on a main thread. */
+    static String check() {
+        StringBuilder report = new StringBuilder();
+        for (String host : new String[]{"www.youtube.com", "youtubei.googleapis.com", "redirector.googlevideo.com",
+                "i.ytimg.com"}) {
+            report.append(host).append('\n');
+            try {
+                byte[] hello = helloFor(host);
+                InetAddress[] found = overHttps(host);
+                report.append("  DNS по HTTPS: ").append(found == null ? "не отвечает" : "отвечает").append('\n');
+                for (int way = DIRECT; way < WAYS.length; way++) {
+                    String name = way == DIRECT ? "без обхода" : WAYS[way];
+                    try {
+                        attempt(host, 443, hello, way, 5000).socket.close();
+                        report.append("  ").append(name).append(": проходит\n");
+                    } catch (IOException no) {
+                        report.append("  ").append(name).append(": нет\n");
+                    }
+                }
+            } catch (IOException broken) {
+                report.append("  ").append(broken.getMessage()).append('\n');
+            }
+        }
+        return report.toString().trim();
+    }
+
+    /** A real ClientHello for a name, as the platform would send it. */
+    private static byte[] helloFor(String host) throws IOException {
+        try {
+            javax.net.ssl.SSLEngine engine = javax.net.ssl.SSLContext.getDefault().createSSLEngine(host, 443);
+            engine.setUseClientMode(true);
+            javax.net.ssl.SSLParameters parameters = engine.getSSLParameters();
+            parameters.setServerNames(java.util.Collections.singletonList(new javax.net.ssl.SNIHostName(host)));
+            engine.setSSLParameters(parameters);
+            java.nio.ByteBuffer out = java.nio.ByteBuffer.allocate(engine.getSession().getPacketBufferSize());
+            engine.wrap(java.nio.ByteBuffer.allocate(0), out);
+            return Arrays.copyOf(out.array(), out.position());
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IOException(impossible);
+        }
+    }
+
+    // --------------------------------------------------------------- the proxy
+
+    static synchronized int listen(int port) throws IOException {
+        if (server == null) {
+            ServerSocket opened = new ServerSocket(port, 64, InetAddress.getByAddress(new byte[]{127, 0, 0, 1}));
+            server = opened;
+            pool = Executors.newCachedThreadPool(work -> {
+                Thread thread = new Thread(work, "kitsutube-route");
+                thread.setDaemon(true);
+                return thread;
+            });
+            pool.execute(() -> {
+                while (!opened.isClosed()) {
+                    try {
+                        Socket client = opened.accept();
+                        pool.execute(() -> serve(client));
+                    } catch (IOException closed) {
+                        return;
+                    }
+                }
+            });
+        }
+        return server.getLocalPort();
+    }
+
+    private static void serve(Socket client) {
+        Socket far = null;
+        try (Socket near = client) {
+            near.setTcpNoDelay(true);
+            InputStream from = near.getInputStream();
+            String head = head(from);
+            String[] first = head.substring(0, head.indexOf('\r')).split(" ");
+            if (first.length != 3) return;
+            if (first[0].equals("CONNECT")) {
+                int colon = first[1].lastIndexOf(':');
+                String host = first[1].substring(0, colon).replace("[", "").replace("]", "");
+                int port = Integer.parseInt(first[1].substring(colon + 1));
+                near.getOutputStream().write("HTTP/1.1 200 Connection established\r\n\r\n"
+                        .getBytes(StandardCharsets.US_ASCII));
+                byte[] hello = port == 443 ? record(from) : null;
+                if (hello != null && hello.length > 5 && hello[0] == 0x16) {
+                    Answered answered = dial(host, port, hello);
+                    far = answered.socket;
+                    near.getOutputStream().write(answered.said);
+                } else {
+                    far = open(host, port);
+                    if (hello != null) far.getOutputStream().write(hello);
+                }
+            } else {
+                URI to = URI.create(first[1]);
+                far = open(to.getHost(), to.getPort() < 0 ? 80 : to.getPort());
+                String path = (to.getRawPath() == null || to.getRawPath().isEmpty() ? "/" : to.getRawPath())
+                        + (to.getRawQuery() == null ? "" : "?" + to.getRawQuery());
+                far.getOutputStream().write((first[0] + " " + path + " " + first[2]
+                        + head.substring(head.indexOf('\r'))).getBytes(StandardCharsets.ISO_8859_1));
+            }
+            served.incrementAndGet();
+            Socket other = far;
+            pool.execute(() -> pipe(other, near));
+            pipe(near, far);
+        } catch (Exception gone) {
+            // a connection that did not work out: the app retries on its own
+        } finally {
+            if (far != null) {
+                try {
+                    far.close();
+                } catch (IOException ignored) {
+                    // going away anyway
+                }
+            }
+        }
+    }
+
+    /** The request up to and with the empty line. */
+    private static String head(InputStream in) throws IOException {
+        ByteArrayOutputStream head = new ByteArrayOutputStream();
+        int end = 0;
+        while (end != 0x0d0a0d0a) {
+            int next = in.read();
+            if (next < 0 || head.size() > 16384) throw new IOException("no request");
+            head.write(next);
+            end = end << 8 | next;
+        }
+        return new String(head.toByteArray(), StandardCharsets.ISO_8859_1);
+    }
+
+    /** The first TLS record with its header; only the header when it is not one. */
+    private static byte[] record(InputStream from) throws IOException {
+        DataInputStream in = new DataInputStream(from);
+        byte[] header = new byte[5];
+        in.readFully(header);
+        int length = (header[3] & 0xff) << 8 | header[4] & 0xff;
+        if (header[0] != 0x16 || length < 2 || length > 16640) return header;
+        byte[] whole = Arrays.copyOf(header, 5 + length);
+        in.readFully(whole, 5, length);
+        return whole;
+    }
+
+    private static void pipe(Socket from, Socket to) {
+        try {
+            byte[] buffer = new byte[16384];
+            InputStream in = from.getInputStream();
+            OutputStream out = to.getOutputStream();
+            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+            to.shutdownOutput();
+        } catch (IOException closed) {
+            try {
+                to.close();
+                from.close();
+            } catch (IOException ignored) {
+                // both are going away
+            }
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length > 0) {
+            System.out.println(check());
+            return;
+        }
+        System.out.println("proxy on 127.0.0.1:" + listen(18322));
+        Thread.sleep(Long.MAX_VALUE);
+    }
+}
