@@ -1,5 +1,4 @@
-// ValTube API. Create a D1 database named "valtube" and replace the database_id below before deploy.
-// From this folder: npx wrangler d1 create valtube (accept adding binding DB), then d1 execute and deploy.
+// ValTube API. From this folder run: npx wrangler d1 create valtube and accept adding the DB binding.
 {
   "name": "valtube-api",
   "main": "worker.js",
