@@ -1,0 +1,9 @@
+{
+  "id": "skip-intro",
+  "name": "Пропуск начала",
+  "version": "1.0",
+  "author": "KitsuTube",
+  "description": "Пропускает первые секунды каждого видео",
+  "main": "example.SkipIntro",
+  "api": 1
+}

@@ -47,6 +47,11 @@ final class Style {
         return c.getSharedPreferences("kitsutube", Context.MODE_PRIVATE);
     }
 
+    static int pick(Context c, String key, String[] names, int fallback) {
+        int value = prefs(c).getInt(key, fallback);
+        return value >= 0 && value < names.length ? value : fallback;
+    }
+
     private static int pick(Context c, String key, int count) {
         int value = prefs(c).getInt(key, 0);
         return value >= 0 && value < count ? value : 0;

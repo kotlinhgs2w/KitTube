@@ -70,6 +70,7 @@ public final class Watch {
         main.post(() -> {
             session = from;
             state = now;
+            if (what != PlaybackState.STATE_PLAYING) Plugins.playback(currentId(), title, false, position());
             if (!ticking && what == PlaybackState.STATE_PLAYING) {
                 ticking = true;
                 tick();
@@ -158,6 +159,7 @@ public final class Watch {
         }
         main.postDelayed(Watch::tick, 400);
         String id = currentId();
+        Plugins.playback(id, title, true, position());
         if (id != null && !id.equals(counted)) {
             counted = id;
             seenVideos++;

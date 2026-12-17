@@ -29,9 +29,10 @@ public final class SettingsActivity extends Activity {
 
     private static final int HOME = 0, LOOK = 1, DESIGN = 2, THEME = 3, ACCENT = 4, FONT = 5,
             DOWNLOADS = 6, ABOUT = 7, PLAYER = 8, PRIVACY = 9, FUN = 10, STATS = 11, SERVICE = 12, TOGETHER = 13,
-            AMBIENT = 14, BADGES = 15, ADMIN = 16;
-    private static final int PICK_BACKUP = 1;
-    private static final String VERSION = "0.8.0";
+            AMBIENT = 14, BADGES = 15, ADMIN = 16,
+            NET = 17, PLUGINS = 18;
+    private static final int PICK_BACKUP = 1, PICK_PLUGIN = 2;
+    private static final String VERSION = Updates.VERSION;
 
     private int where = HOME;
     private LinearLayout column;
@@ -104,6 +105,8 @@ public final class SettingsActivity extends Activity {
             case AMBIENT: ambient(); break;
             case BADGES: badges(); break;
             case ADMIN: admin(); break;
+            case NET: net(); break;
+            case PLUGINS: plugins(); break;
             default: home();
         }
         if (where >= LOOK && where <= FONT && Skin.signature(this) != Skin.applied) {
@@ -148,6 +151,8 @@ public final class SettingsActivity extends Activity {
                 go("download", "Скачивание", "Кнопка под видео и папка", DOWNLOADS),
                 go("group", "Смотреть вместе", "До четырёх человек, по коду комнаты", TOGETHER),
                 go("play", "Плеер и лента", "Рекламные вставки, вкладки", PLAYER),
+                go("link", "Регион и доступ", Net.REGIONS[Net.region(this)] + " · " + Net.ROUTES[Net.route(this)], NET),
+                go("tune", "Плагины", "Установить и настроить", PLUGINS),
                 go("contrast", "Амбиент-свет", Glow.MODES[Glow.mode(this)], AMBIENT),
                 go("star", "Значки", "Создатель, друзья, саппортеры", BADGES),
                 go("lock", "Приватность", "Код на вход, чистые ссылки", PRIVACY),
@@ -618,6 +623,130 @@ public final class SettingsActivity extends Activity {
         });
     }
 
+    private void net() {
+        back("Регион и доступ");
+        section("Регион YouTube");
+        View[] regions = new View[Net.REGIONS.length];
+        for (int i = 0; i < regions.length; i++) {
+            final int choice = i;
+            regions[i] = option("link", Net.REGIONS[i], null, Net.region(this) == i, () -> {
+                Style.put(this, "region", choice);
+                Net.region(this, choice);
+                again();
+            });
+        }
+        group(regions);
+        note("Это настройка «Местоположение» самого YouTube: от неё зависят тренды, рекомендации и то, что "
+                + "доступно в вашей стране. Адрес телефона она не меняет и заблокированный YouTube сама не открывает.");
+
+        section("Если YouTube заблокирован");
+        View[] routes = new View[Net.ROUTES.length];
+        for (int i = 0; i < routes.length; i++) {
+            final int choice = i;
+            routes[i] = option("lock", Net.ROUTES[i], Net.ROUTE_NOTES[i], Net.route(this) == i, () -> {
+                if (choice == 2 && Net.address(Net.proxy(this)) == null) {
+                    askProxy();
+                    return;
+                }
+                Style.put(this, "route", choice);
+                again();
+            });
+        }
+        group(routes);
+        if (Net.route(this) == 2) {
+            group(row("tune", "Адрес прокси", Net.proxy(this), null, this::askProxy));
+        }
+        note("«Обход блокировки» помогает там, где YouTube режут фильтры провайдера (DPI). Если закрыт сам "
+                + "адрес серверов, нужен свой прокси или VPN. Вход в аккаунт идёт через MicroG и обход не использует."
+                + (Net.route(this) == 1 ? "\nСоединений через обход с запуска: " + Net.served.get() : ""));
+    }
+
+    private void askProxy() {
+        typed("Прокси: адрес:порт", "192.168.1.10:8080", false, typedText -> {
+            if (Net.address(typedText) == null) {
+                Toast.makeText(this, "Нужен адрес и порт, без пароля", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Style.prefs(this).edit().putString("proxy", typedText.trim()).putInt("route", 2).apply();
+            again();
+        });
+    }
+
+    /** Region and route are read when the app starts. */
+    private void again() {
+        show(false);
+        new android.app.AlertDialog.Builder(this).setTitle("Перезапустить YouTube?")
+                .setMessage("Изменение заработает после перезапуска.")
+                .setPositiveButton("Перезапустить", (d, w) -> restart())
+                .setNegativeButton("Позже", null).show();
+    }
+
+    private void plugins() {
+        back("Плагины");
+        section("Установка");
+        group(row("folder", "Установить из файла", "Файл .kplugin", null, () -> startActivityForResult(
+                        new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("*/*"), PICK_PLUGIN)),
+                web("info", "Как написать плагин", "Руководство на GitHub",
+                        "https://github.com/siggmaez/KitsuTube#плагины"));
+        java.util.List<Plugins.Info> found = Plugins.installed(this);
+        section(found.isEmpty() ? "Плагинов пока нет" : "Установленные");
+        for (Plugins.Info info : found) {
+            String broken = Plugins.errors.get(info.id);
+            group(toggle("tune", info.name + " " + info.version, broken != null ? broken
+                                    : info.author + (info.about.isEmpty() ? "" : " · " + info.about),
+                            Plugins.enabled(this, info.id), on -> {
+                                Plugins.enable(this, info.id, on);
+                                again();
+                            }),
+                    row("style", "Настройки плагина", null, null, () -> {
+                        Plugin plugin = Plugins.running(info.id);
+                        boolean opened = false;
+                        try {
+                            opened = plugin != null && plugin.onSettings(this);
+                        } catch (Throwable failed) {
+                            Plugins.errors.put(info.id, "ошибка в настройках: " + failed);
+                        }
+                        if (!opened) {
+                            Toast.makeText(this, plugin == null ? "Плагин не запущен: включите и перезапустите"
+                                    : "У плагина нет настроек", Toast.LENGTH_SHORT).show();
+                        }
+                    }),
+                    row("back", "Удалить", null, null, () -> new android.app.AlertDialog.Builder(this)
+                            .setTitle("Удалить «" + info.name + "»?").setMessage("Файл и настройки плагина сотрутся.")
+                            .setPositiveButton("Удалить", (d, w) -> {
+                                Plugins.remove(this, info.id);
+                                again();
+                            })
+                            .setNegativeButton("Отмена", null).show()));
+        }
+        note("Плагин — это программа внутри YouTube: ей доступно всё, что доступно приложению, включая ваш "
+                + "аккаунт. Ставьте только от тех, кому доверяете.");
+    }
+
+    private void picked(Uri from) {
+        try (java.io.InputStream in = getContentResolver().openInputStream(from)) {
+            byte[] file = Plugins.all(in);
+            Plugins.Info info = Plugins.read(file);
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Установить «" + info.name + "»?")
+                    .setMessage("Версия " + info.version + ", автор: " + info.author + "\n\n" + info.about
+                            + "\n\nПлагин получит тот же доступ, что и приложение, включая ваш аккаунт. "
+                            + "Ставьте его, только если доверяете автору.")
+                    .setPositiveButton("Установить", (d, w) -> {
+                        try {
+                            Plugins.install(this, file, info);
+                            again();
+                        } catch (java.io.IOException failed) {
+                            Toast.makeText(this, "Не установилось: " + failed.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .setNegativeButton("Отмена", null).show();
+        } catch (Exception broken) {
+            Toast.makeText(this, "Это не плагин: " + broken.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void together() {
         back("Смотреть вместе");
         Runnable again = () -> {
@@ -809,7 +938,10 @@ public final class SettingsActivity extends Activity {
         group(row("link", "Отправить по коду", "Настройки без кода входа, хранятся 7 дней", null, this::send),
                 row("download", "Получить по коду", null, null, () -> ask("Код настроек", "", this::receive)));
         section("Обновления");
-        group(row("info", "Проверить обновления", "Релизы на GitHub", null, this::update));
+        group(toggle("info", "Сообщать о новых версиях", "Окно, когда на GitHub выходит релиз",
+                        Style.prefs(this).getBoolean("updates", true),
+                        on -> Style.prefs(this).edit().putBoolean("updates", on).apply()),
+                row("download", "Проверить сейчас", "Релизы на GitHub", null, this::update));
         section("Диагностика");
         String report = diagnostics();
         group(row("tune", "Скопировать отчёт", report, null, () -> {
@@ -844,7 +976,12 @@ public final class SettingsActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
-        if (request != PICK_BACKUP || result != RESULT_OK || data == null) return;
+        if (result != RESULT_OK || data == null) return;
+        if (request == PICK_PLUGIN) {
+            picked(data.getData());
+            return;
+        }
+        if (request != PICK_BACKUP) return;
         try (java.io.InputStream in = getContentResolver().openInputStream(data.getData())) {
             byte[] bytes = new byte[1 << 16];
             int length = 0;
@@ -861,31 +998,20 @@ public final class SettingsActivity extends Activity {
     private void update() {
         Toast.makeText(this, "Проверяю…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            String latest = null, words;
+            String words;
             try {
-                java.net.HttpURLConnection link = (java.net.HttpURLConnection) new java.net.URL(
-                        "https://api.github.com/repos/siggmaez/KitsuTube/releases/latest").openConnection();
-                link.setRequestProperty("User-Agent", "KitsuTube");
-                link.setConnectTimeout(10000);
-                link.setReadTimeout(10000);
-                int code = link.getResponseCode();
-                if (code == 200) {
-                    try (java.util.Scanner in = new java.util.Scanner(link.getInputStream(), "UTF-8")) {
-                        latest = new org.json.JSONObject(in.useDelimiter("\\A").next()).getString("tag_name");
-                    }
-                }
-                words = code == 404 ? "Релизов пока нет" : latest == null ? "GitHub ответил " + code
-                        : latest.endsWith(VERSION) ? "У вас последняя версия" : "Вышла версия " + latest;
+                Updates.Release release = Updates.latest();
+                words = release == null ? "Релизов пока нет" : Updates.newer(release.version, VERSION)
+                        ? "Вышла версия " + release.version : "У вас последняя версия";
             } catch (Exception offline) {
                 words = "Не получилось проверить";
             }
-            String say = words;
-            boolean newer = latest != null && !latest.endsWith(VERSION);
+            String said = words;
             runOnUiThread(() -> {
-                Toast.makeText(this, say, Toast.LENGTH_LONG).show();
-                if (newer) visit("https://github.com/siggmaez/KitsuTube/releases/latest");
+                Toast.makeText(this, said, Toast.LENGTH_LONG).show();
+                if (said.startsWith("Вышла")) Updates.download(this, 2);
             });
-        }).start();
+        }, "kitsutube-update").start();
     }
 
     // ---------------------------------------------------------------- pieces

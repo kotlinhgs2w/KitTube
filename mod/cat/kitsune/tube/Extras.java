@@ -165,6 +165,8 @@ final class Extras implements Application.ActivityLifecycleCallbacks {
         Chrome.attach(activity);
         Glow.attach(activity);
         Badges.refresh(activity);
+        Updates.check(activity);
+        Plugins.screen(activity);
         overlay(activity);
     }
 

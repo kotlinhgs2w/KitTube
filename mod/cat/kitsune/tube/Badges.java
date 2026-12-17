@@ -154,6 +154,11 @@ public final class Badges {
      * (see tooling/Hook.java): a name it knows gets its badge after it.
      */
     public static StaticLayout.Builder obtain(CharSequence text, int start, int end, TextPaint paint, int width) {
+        // plugins change whole texts only: a part of one cannot grow or shrink in place
+        if (text != null && start == 0 && end == text.length()) {
+            text = Plugins.text(text);
+            end = text.length();
+        }
         SpannableStringBuilder with = decorate(Watch.context, text, start, end);
         if (with == null) return StaticLayout.Builder.obtain(text, start, end, paint, width);
         return StaticLayout.Builder.obtain(with, start, end + (with.length() - text.length()), paint, width);
@@ -161,12 +166,17 @@ public final class Badges {
 
     /** Stands in for Layout.getDesiredWidth: the width of a text counts its badge too. */
     public static float getDesiredWidth(CharSequence text, TextPaint paint) {
+        text = Plugins.text(text);
         SpannableStringBuilder with = text == null ? null : decorate(Watch.context, text, 0, text.length());
         return android.text.Layout.getDesiredWidth(with != null ? with : text, paint);
     }
 
     /** Stands in for StaticLayout.getDesiredWidth(text, start, end, paint). */
     public static float getDesiredWidth(CharSequence text, int start, int end, TextPaint paint) {
+        if (text != null && start == 0 && end == text.length()) {
+            text = Plugins.text(text);
+            end = text.length();
+        }
         SpannableStringBuilder with = text == null ? null : decorate(Watch.context, text, start, end);
         if (with == null) return android.text.Layout.getDesiredWidth(text, start, end, paint);
         return android.text.Layout.getDesiredWidth(with, start, end + (with.length() - text.length()), paint);
@@ -174,6 +184,7 @@ public final class Badges {
 
     /** Stands in for TextView.setText(CharSequence): the same text, with a badge after a name it knows. */
     public static void setText(android.widget.TextView view, CharSequence text) {
+        text = Plugins.text(text);
         if (text != null) {
             SpannableStringBuilder with = decorate(view.getContext(), text, 0, text.length());
             if (with != null) text = with;
